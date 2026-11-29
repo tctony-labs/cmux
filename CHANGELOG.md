@@ -2,6 +2,12 @@
 
 All notable changes to cmux are documented here.
 
+## [0.64.39] - 2026-11-29
+
+### Fixed
+- Reduce terminal typing stutter by pausing Settings layout while its window is offscreen.
+- Keep the Recently Closed menu responsive with large histories by formatting only the displayed entries.
+
 ## [0.64.38] - 2026-11-27
 
 ### Added
