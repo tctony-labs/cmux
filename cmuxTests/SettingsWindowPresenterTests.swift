@@ -1,4 +1,5 @@
 import AppKit
+import Testing
 import XCTest
 
 #if canImport(cmux_DEV)
@@ -8,6 +9,45 @@ import XCTest
 #endif
 
 #if DEBUG
+@MainActor
+@Suite
+struct SettingsWindowContentVisibilityTests {
+    @Test
+    func retainedSettingsWindowReopensWithPendingNavigation() async {
+        let presenter = SettingsWindowPresenter()
+        let window = SettingsWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+
+        let (focusEvents, continuation) = AsyncStream<Void>.makeStream()
+        window.didFocus = { _ = continuation.yield() }
+        presenter.configure(window: window)
+        for await _ in focusEvents { break }
+        continuation.finish()
+
+        #expect(window.isVisible)
+        window.close()
+        #expect(!window.isVisible)
+        presenter.show(navigationTarget: .browserImport)
+        #expect(window.isVisible)
+        #expect(presenter.consumePendingContentNavigationTarget() == .browserImport)
+    }
+
+    private final class SettingsWindow: NSWindow {
+        var didFocus: (() -> Void)?
+
+        override func makeKeyAndOrderFront(_ sender: Any?) {
+            super.makeKeyAndOrderFront(sender)
+            didFocus?()
+        }
+    }
+}
+
 @MainActor
 final class SettingsWindowPresenterTests: XCTestCase {
     override func setUp() {
