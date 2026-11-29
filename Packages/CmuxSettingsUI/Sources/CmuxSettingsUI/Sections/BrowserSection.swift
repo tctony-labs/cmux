@@ -33,9 +33,8 @@ public struct BrowserSection: View {
     @State private var reactGrab: DefaultsValueModel<String>
 
     @State private var confirmClearHistory: Bool = false
-    @State private var httpAllowlistDraft: String = ""
-    @State private var httpAllowlistSyncedValue: String = ""
-    @State private var httpAllowlistLoaded: Bool = false
+    @Environment(SettingsWindowDrafts.self) private var windowDrafts: SettingsWindowDrafts?
+    @State private var localDrafts = SettingsWindowDrafts()
 
     public init(
         defaultsStore: UserDefaultsSettingsStore,
@@ -331,13 +330,18 @@ public struct BrowserSection: View {
 
     @ViewBuilder
     private func httpAllowlistRow(model: DefaultsValueModel<String>) -> some View {
+        let drafts = windowDrafts ?? localDrafts
+        let draft = Binding(
+            get: { drafts.httpAllowlist ?? model.current },
+            set: { drafts.httpAllowlist = $0 == model.current ? nil : $0 }
+        )
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "settings.browser.httpAllowlist", defaultValue: "HTTP Hosts Allowed in Embedded Browser"))
                 .font(.system(size: 13, weight: .semibold))
             Text(String(localized: "settings.browser.httpAllowlist.description", defaultValue: "Controls which HTTP (non-HTTPS) hosts can open in cmux without a warning prompt. Defaults include localhost, *.localhost, 127.0.0.1, ::1, 0.0.0.0, and *.localtest.me."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            TextEditor(text: $httpAllowlistDraft)
+            TextEditor(text: draft)
                 .font(.system(size: 12, weight: .regular, design: .monospaced))
                 .frame(minHeight: 86)
                 .padding(6)
@@ -358,12 +362,12 @@ public struct BrowserSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button(String(localized: "settings.browser.httpAllowlist.save", defaultValue: "Save")) {
-                        model.set(httpAllowlistDraft)
-                        httpAllowlistSyncedValue = httpAllowlistDraft
+                        model.set(draft.wrappedValue)
+                        drafts.httpAllowlist = nil
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(httpAllowlistDraft == model.current)
+                    .disabled(draft.wrappedValue == model.current)
                     .accessibilityIdentifier("SettingsBrowserHTTPAllowlistSaveButton")
                 }
 
@@ -374,12 +378,12 @@ public struct BrowserSection: View {
                     HStack {
                         Spacer(minLength: 0)
                         Button(String(localized: "settings.browser.httpAllowlist.save", defaultValue: "Save")) {
-                            model.set(httpAllowlistDraft)
-                            httpAllowlistSyncedValue = httpAllowlistDraft
+                            model.set(draft.wrappedValue)
+                            drafts.httpAllowlist = nil
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(httpAllowlistDraft == model.current)
+                        .disabled(draft.wrappedValue == model.current)
                         .accessibilityIdentifier("SettingsBrowserHTTPAllowlistSaveButton")
                     }
                 }
@@ -387,28 +391,10 @@ public struct BrowserSection: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .task {
-            if !httpAllowlistLoaded {
-                httpAllowlistDraft = model.current
-                httpAllowlistSyncedValue = model.current
-                httpAllowlistLoaded = true
+        .onChange(of: model.current) { _, savedValue in
+            if drafts.httpAllowlist == savedValue {
+                drafts.httpAllowlist = nil
             }
-        }
-        .onChange(of: model.current) { _, newValue in
-            // Mirrors SettingsDraftState.syncBrowserInsecureHTTPAllowlistFromSavedValue:
-            // only refresh the draft when the user hasn't edited it
-            // since the last sync. Otherwise keep their in-progress
-            // edits intact across external store updates.
-            if !httpAllowlistLoaded {
-                httpAllowlistDraft = newValue
-                httpAllowlistSyncedValue = newValue
-                httpAllowlistLoaded = true
-                return
-            }
-            if httpAllowlistDraft == httpAllowlistSyncedValue {
-                httpAllowlistDraft = newValue
-            }
-            httpAllowlistSyncedValue = newValue
         }
     }
 

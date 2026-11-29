@@ -24,7 +24,8 @@ public struct AutomationSection: View {
     @State private var kiroLevelModel: DefaultsValueModel<String>
     @State private var portBaseModel: DefaultsValueModel<Int>
     @State private var portRangeModel: DefaultsValueModel<Int>
-    @State private var socketPasswordDraft: String = ""
+    @Environment(SettingsWindowDrafts.self) private var windowDrafts: SettingsWindowDrafts?
+    @State private var localDrafts = SettingsWindowDrafts()
     @State private var socketPasswordStatus: SocketPasswordStatus?
     @State private var showOpenAccessConfirmation: Bool = false
     @State private var pendingOpenAccessMode: SocketControlMode?
@@ -63,6 +64,7 @@ public struct AutomationSection: View {
     }
 
     private static let columnWidth: CGFloat = 196
+    private var drafts: SettingsWindowDrafts { windowDrafts ?? localDrafts }
 
     public var body: some View {
         Group {
@@ -111,6 +113,7 @@ public struct AutomationSection: View {
 
     @ViewBuilder
     private var socketControlCard: some View {
+        @Bindable var drafts = drafts
         let isPassword = modeModel.current == .password
         let isAllowAll = modeModel.current == .allowAll
         let hasPassword = !socketPasswordModel.current.isEmpty
@@ -160,7 +163,7 @@ public struct AutomationSection: View {
                     HStack(spacing: 8) {
                         SecureField(
                             String(localized: "settings.automation.socketPassword.placeholder", defaultValue: "Password"),
-                            text: $socketPasswordDraft
+                            text: $drafts.socketPassword
                         )
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 170)
@@ -173,7 +176,9 @@ public struct AutomationSection: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(socketPasswordDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(drafts.socketPassword.trimmingCharacters(
+                            in: .whitespacesAndNewlines
+                        ).isEmpty)
                         if hasPassword {
                             Button(String(localized: "settings.automation.socketPassword.clear", defaultValue: "Clear")) {
                                 clearSocketPassword()
@@ -407,7 +412,7 @@ public struct AutomationSection: View {
     }
 
     private func saveSocketPassword() {
-        let trimmed = socketPasswordDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = drafts.socketPassword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             socketPasswordStatus = SocketPasswordStatus(
                 message: String(localized: "settings.automation.socketPassword.empty", defaultValue: "Enter a password first."),
@@ -416,7 +421,7 @@ public struct AutomationSection: View {
             return
         }
         socketPasswordModel.set(trimmed)
-        socketPasswordDraft = ""
+        drafts.socketPassword = ""
         socketPasswordStatus = SocketPasswordStatus(
             message: String(localized: "settings.automation.socketPassword.saved", defaultValue: "Saved."),
             isError: false
@@ -425,7 +430,7 @@ public struct AutomationSection: View {
 
     private func clearSocketPassword() {
         socketPasswordModel.reset()
-        socketPasswordDraft = ""
+        drafts.socketPassword = ""
         socketPasswordStatus = SocketPasswordStatus(
             message: String(localized: "settings.automation.socketPassword.cleared", defaultValue: "Cleared."),
             isError: false

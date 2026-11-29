@@ -36,10 +36,9 @@ struct SettingsWindowContentTests {
         host.layout()
         try #require(flow.identityReads > 0)
 
-        #expect(!window.isVisible)
         let updatedFlow = AccountFlowProbe()
         let updatedRuntime = runtime(with: updatedFlow)
-        host.rootView = SettingsWindowRoot(runtime: updatedRuntime)
+        host.rootView = SettingsWindowRoot(runtime: updatedRuntime, isContentVisible: false)
         host.layout()
         #expect(updatedFlow.identityReads == 0)
 

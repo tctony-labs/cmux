@@ -34,11 +34,26 @@ public struct SettingsWindowScene: Scene {
 @MainActor
 public struct SettingsWindowRoot: View {
     let runtime: SettingsRuntime
+    private let isContentVisible: Bool
+    private let takePendingNavigationTarget: @MainActor () -> SettingsSectionID?
 
-    public init(runtime: SettingsRuntime) {
+    /// Creates the Settings view with the window's current visibility and pending navigation.
+    ///
+    /// - Parameters:
+    ///   - runtime: The settings stores and app actions used by the sections.
+    ///   - isContentVisible: Whether to mount the settings sections in the window.
+    ///   - takePendingNavigationTarget: Consumes a target requested before the content appeared.
+    public init(
+        runtime: SettingsRuntime,
+        isContentVisible: Bool = true,
+        takePendingNavigationTarget: @escaping @MainActor () -> SettingsSectionID? = { nil }
+    ) {
         self.runtime = runtime
+        self.isContentVisible = isContentVisible
+        self.takePendingNavigationTarget = takePendingNavigationTarget
     }
 
+    @State private var drafts = SettingsWindowDrafts()
     @State private var searchText: String = ""
     // Legacy SettingsRootView persists two distinct pieces of state:
     // `selectedSettingsSection` (the top-level section pane shown in
@@ -120,22 +135,27 @@ public struct SettingsWindowRoot: View {
     }
 
     public var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-        } detail: {
-            detailScroll
+        Group {
+            if isContentVisible {
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebar
+                } detail: {
+                    detailScroll
+                        .environment(drafts)
+                }
+                .navigationSplitViewStyle(.balanced)
+                .environment(\.settingsSearchIndex, searchIndex)
+                .environment(\.settingsSearchHighlightState, searchHighlight)
+                .settingsErrorAlert(log: runtime.errorLog)
+            } else {
+                // Keep the retained window's minimum size while its sections are unmounted.
+                Color.clear
+            }
         }
-        .navigationSplitViewStyle(.balanced)
-        // Inject the built search index so each SettingsCardRow can map
-        // its declared cmux.json paths to scroll/highlight anchor ids,
-        // and publish the active highlight so the matching row pulses.
-        .environment(\.settingsSearchIndex, searchIndex)
-        .environment(\.settingsSearchHighlightState, searchHighlight)
         // Legacy SettingsRootView pins the window minimum to
         // SettingsWindowPresenter.minimumSize (820 x 540); mirror that
         // so the package window can shrink to the same lower bound.
         .frame(minWidth: 820, minHeight: 540)
-        .settingsErrorAlert(log: runtime.errorLog)
         .onReceive(NotificationCenter.default.publisher(for: Self.navigationRequestName)) { notification in
             applyNavigationRequest(notification)
         }
@@ -343,6 +363,14 @@ public struct SettingsWindowRoot: View {
                 }
                 .toggleStyle(.switch)
                 .onAppear {
+                    if let target = takePendingNavigationTarget() {
+                        postNavigationRequest(
+                            target: target,
+                            anchorID: anchorID(for: target),
+                            highlight: false
+                        )
+                        return
+                    }
                     // Legacy SettingsView.onAppear scrolls to the restored
                     // section so reopening the Settings window lands on
                     // the last-viewed pane rather than always at Account.

@@ -13,7 +13,7 @@ import XCTest
 @Suite
 struct SettingsWindowContentVisibilityTests {
     @Test
-    func retainedSettingsWindowReopensWithPendingNavigation() async {
+    func retainedSettingsWindowSuspendsContentAndReopensWithPendingNavigation() async {
         let presenter = SettingsWindowPresenter()
         let window = SettingsWindow(
             contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
@@ -30,20 +30,36 @@ struct SettingsWindowContentVisibilityTests {
         for await _ in focusEvents { break }
         continuation.finish()
 
-        #expect(window.isVisible)
+        #expect(presenter.isContentVisible)
+        window.setOcclusionState([])
+        #expect(!presenter.isContentVisible)
+        window.setOcclusionState(.visible)
+        #expect(presenter.isContentVisible)
+
         window.close()
-        #expect(!window.isVisible)
+        #expect(!presenter.isContentVisible)
         presenter.show(navigationTarget: .browserImport)
-        #expect(window.isVisible)
+        #expect(presenter.isContentVisible)
         #expect(presenter.consumePendingContentNavigationTarget() == .browserImport)
     }
 
     private final class SettingsWindow: NSWindow {
         var didFocus: (() -> Void)?
+        private var reportedOcclusion: OcclusionState = .visible
+
+        override var occlusionState: OcclusionState { reportedOcclusion }
 
         override func makeKeyAndOrderFront(_ sender: Any?) {
             super.makeKeyAndOrderFront(sender)
             didFocus?()
+        }
+
+        func setOcclusionState(_ state: OcclusionState) {
+            reportedOcclusion = state
+            NotificationCenter.default.post(
+                name: NSWindow.didChangeOcclusionStateNotification,
+                object: self
+            )
         }
     }
 }

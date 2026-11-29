@@ -1,5 +1,8 @@
 import AppKit
+import CmuxSettingsUI
 import CmuxTestSupport
+import Observation
+import SwiftUI
 
 @MainActor
 struct SettingsWindowPresenter {
@@ -9,19 +12,98 @@ struct SettingsWindowPresenter {
     private static let visibleAreaInset: CGFloat = 18
     private static let sharedPresenter = SettingsWindowPresenter()
 
-    private final class State {
+    @MainActor
+    @Observable
+    final class State {
         var openWindow: (@MainActor () -> Void)?
         var parentWindowProvider: (@MainActor () -> NSWindow?)?
         var settingsWindow: NSWindow?
         var pendingNavigationTarget: SettingsNavigationTarget?
         var pendingContentNavigationTarget: SettingsNavigationTarget?
         var shouldOpenWhenConfigured = false
+        private(set) var isContentVisible = false
+        @ObservationIgnored private var windowObservers: [NSObjectProtocol] = []
+
+        func observeVisibility(of window: NSWindow) {
+            let center = NotificationCenter.default
+            windowObservers.forEach(center.removeObserver)
+            let notifications = [
+                NSWindow.willCloseNotification,
+                NSWindow.didMiniaturizeNotification,
+                NSWindow.didDeminiaturizeNotification,
+                NSWindow.didChangeOcclusionStateNotification,
+            ]
+            windowObservers = notifications.map { name in
+                let hidesWindow = name == NSWindow.willCloseNotification ||
+                    name == NSWindow.didMiniaturizeNotification
+                return center.addObserver(
+                    forName: name,
+                    object: window,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        if hidesWindow {
+                            self?.setContentVisible(false)
+                        } else {
+                            self?.updateContentVisibility()
+                        }
+                    }
+                }
+            }
+        }
+
+        func updateContentVisibility() {
+            let visible = settingsWindow.map {
+                $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
+            } ?? false
+            setContentVisible(visible)
+        }
+
+        private func setContentVisible(_ visible: Bool) {
+            guard isContentVisible != visible else { return }
+            isContentVisible = visible
+#if DEBUG
+            cmuxDebugLog("settings.content visible=\(visible ? 1 : 0)")
+#endif
+        }
+
+        isolated deinit {
+            windowObservers.forEach(NotificationCenter.default.removeObserver)
+        }
     }
 
     private let state: State
 
     init() {
         state = State()
+    }
+
+    var isContentVisible: Bool { state.isContentVisible }
+
+    static func content(runtime: SettingsRuntime) -> some View {
+        Content(runtime: runtime, presenter: sharedPresenter)
+    }
+
+    private struct Content: View {
+        let runtime: SettingsRuntime
+        let presenter: SettingsWindowPresenter
+
+        var body: some View {
+            SettingsWindowRoot(
+                runtime: runtime,
+                isContentVisible: presenter.isContentVisible,
+                takePendingNavigationTarget: {
+                    _ = presenter.consumePendingNavigationTarget()
+                    return presenter.consumePendingContentNavigationTarget().flatMap {
+                        SettingsSectionID(rawValue: $0.rawValue)
+                    }
+                }
+            )
+            .settingsRuntime(runtime)
+            .background(WindowAccessor { window in
+                presenter.configure(window: window)
+            })
+        }
     }
 
     static func configure(
@@ -46,10 +128,6 @@ struct SettingsWindowPresenter {
         }
     }
 
-    static func configure(window: NSWindow) {
-        sharedPresenter.configure(window: window)
-    }
-
     func configure(window: NSWindow) {
         let shouldFocusAfterConfiguration = state.settingsWindow !== window
         state.settingsWindow = window
@@ -63,6 +141,7 @@ struct SettingsWindowPresenter {
         if shouldFocusAfterConfiguration {
             Task { @MainActor in
                 guard state.settingsWindow === window else { return }
+                state.observeVisibility(of: window)
                 focus(window)
             }
         }
@@ -96,7 +175,7 @@ struct SettingsWindowPresenter {
         state.pendingContentNavigationTarget = navigationTarget
 
         if let window = existingWindow() {
-            let shouldDeferNavigation = window.isMiniaturized
+            let shouldDeferNavigation = !isContentVisible || window.isMiniaturized
             if !shouldDeferNavigation {
                 state.pendingNavigationTarget = nil
                 state.pendingContentNavigationTarget = nil
@@ -194,6 +273,7 @@ struct SettingsWindowPresenter {
         NSRunningApplication.current.activate(options: [.activateAllWindows])
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+        state.updateContentVisibility()
     }
 
     private func clampToVisibleAreaIfNeeded(_ window: NSWindow) {

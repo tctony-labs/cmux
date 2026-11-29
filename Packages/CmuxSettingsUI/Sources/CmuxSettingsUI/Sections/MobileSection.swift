@@ -12,16 +12,10 @@ public struct MobileSection: View {
     @State private var displayName: DefaultsValueModel<String>
     @State private var status: MobilePairingStatusModel
 
-    /// The user's in-progress port edit, or `nil` when the field should track
-    /// the persisted value. Local so editing does not rebind the listener; only
-    /// the **Apply** button does, after checking the port is free. `nil` lets the
-    /// field reflect `port.current` once `DefaultsValueModel` has loaded the
-    /// saved value (it seeds the catalog default first, then yields the real one).
-    @State private var editedPort: Int?
-    /// Result of the most recent Apply, shown inline. Cleared when the edit changes.
-    @State private var applyResult: MobilePairingPortApplyResult?
-    /// Guards against overlapping Apply taps while a probe is in flight.
-    @State private var isApplying = false
+    @Environment(SettingsWindowDrafts.self) private var windowDrafts: SettingsWindowDrafts?
+    @State private var localDrafts = SettingsWindowDrafts()
+
+    private var drafts: SettingsWindowDrafts { windowDrafts ?? localDrafts }
 
     /// Host bridge: opens the pairing window, applies the port (availability
     /// checked), and supplies the live pairing status and default display name.
@@ -51,7 +45,7 @@ public struct MobileSection: View {
     /// The value shown in the field: the user's edit if any, otherwise the
     /// persisted port (which updates once it loads).
     private var draftPort: Int {
-        editedPort ?? port.current
+        drafts.mobilePort ?? port.current
     }
 
     /// The port currently in effect: the bound port when running, otherwise the
@@ -134,13 +128,13 @@ public struct MobileSection: View {
             HStack(spacing: 8) {
                 TextField(
                     "",
-                    value: Binding(get: { draftPort }, set: { editedPort = $0 }),
+                    value: Binding(get: { draftPort }, set: { drafts.mobilePort = $0 }),
                     format: .number.grouping(.never)
                 )
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 90)
-                .onChange(of: editedPort) { applyResult = nil }
+                .onChange(of: drafts.mobilePort) { drafts.mobilePortApplyResult = nil }
                 .onSubmit { applyDraftPort() }
                 .accessibilityIdentifier("SettingsMobilePairingPortField")
 
@@ -149,7 +143,9 @@ public struct MobileSection: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(isApplying || !isDraftValid || draftPort == effectivePort)
+                .disabled(
+                    drafts.isApplyingMobilePort || !isDraftValid || draftPort == effectivePort
+                )
                 .accessibilityIdentifier("SettingsMobilePairingPortApplyButton")
             }
         }
@@ -157,15 +153,16 @@ public struct MobileSection: View {
 
     private func applyDraftPort() {
         let requested = draftPort
-        guard !isApplying, isDraftValid, requested != effectivePort else { return }
-        isApplying = true
-        Task {
+        let drafts = drafts
+        guard !drafts.isApplyingMobilePort, isDraftValid, requested != effectivePort else { return }
+        drafts.isApplyingMobilePort = true
+        Task { [hostActions] in
             let result = await hostActions.applyMobilePairingPort(requested)
-            applyResult = result
+            drafts.mobilePortApplyResult = result
             // Keep the field on the attempted value (with its warning) when the
             // port is in use; otherwise let it track the persisted value again.
-            if case .portInUse = result {} else { editedPort = nil }
-            isApplying = false
+            if case .portInUse = result {} else { drafts.mobilePort = nil }
+            drafts.isApplyingMobilePort = false
         }
     }
 
@@ -174,6 +171,7 @@ public struct MobileSection: View {
     /// bound-port indicator otherwise.
     @ViewBuilder
     private var boundPortStatusRow: some View {
+        let applyResult = drafts.mobilePortApplyResult
         if !isDraftValid {
             statusCaption {
                 Label(

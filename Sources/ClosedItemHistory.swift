@@ -257,19 +257,17 @@ final class ClosedItemHistoryStore: ObservableObject {
     }
 
     func menuSnapshot(maxItemCount: Int? = nil) -> ClosedItemHistoryMenuSnapshot {
-        let allItems = records.reversed().map(Self.menuItem(for:))
-        if let maxItemCount, maxItemCount >= 0, allItems.count > maxItemCount {
-            return ClosedItemHistoryMenuSnapshot(
-                items: Array(allItems.prefix(maxItemCount)),
-                totalItemCount: allItems.count,
-                isLimited: true
-            )
+        let totalItemCount = records.count
+        let previewCount = if let maxItemCount, maxItemCount >= 0 {
+            min(maxItemCount, totalItemCount)
+        } else {
+            totalItemCount
         }
 
         return ClosedItemHistoryMenuSnapshot(
-            items: allItems,
-            totalItemCount: allItems.count,
-            isLimited: false
+            items: records.suffix(previewCount).reversed().map(Self.menuItem(for:)),
+            totalItemCount: totalItemCount,
+            isLimited: previewCount < totalItemCount
         )
     }
 
