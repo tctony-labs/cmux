@@ -574,7 +574,6 @@ html { scroll-behavior: smooth; }
       var raw = img.getAttribute('src') || '';
       var rewritten = cmuxLocalImageURL(raw);
       if (!rewritten) { return; }
-      img.setAttribute('data-cmux-original-src', raw);
       img.setAttribute('src', rewritten);
     });
   }
@@ -1128,26 +1127,36 @@ html { scroll-behavior: smooth; }
 
   // Lazy-loader: ask Swift to ship a library only when a document
   // actually contains a block that needs it.
-  var libState = {};   // name -> 'pending' | 'ready'
-  var libQueue = {};   // name -> [callbacks]
-  function loadLib(name, cb) {
-    if (libState[name] === 'ready') { cb(); return; }
-    (libQueue[name] = libQueue[name] || []).push(cb);
-    if (libState[name] !== 'pending') {
-      libState[name] = 'pending';
-      try {
-        window.webkit.messageHandlers.cmuxLib.postMessage({ lib: name });
-      } catch (e) {
-        libState[name] = undefined;
-        renderLibError(name, 'bridge unavailable');
-      }
+  var loadedLibs = new Set();
+  var loadingLibs = new Map();
+  function loadLib(name, render) {
+    if (loadedLibs.has(name)) { return render(); }
+    var pending = loadingLibs.get(name);
+    if (pending) { return pending.rendered; }
+
+    // A document update during loading shares the render of the latest content.
+    var finishLoading;
+    var loaded = new Promise(function(resolve) { finishLoading = resolve; });
+    var rendered = loaded.then(function(available) {
+      if (available) { return render(); }
+    });
+    loadingLibs.set(name, { finish: finishLoading, rendered: rendered });
+    try {
+      window.webkit.messageHandlers.cmuxLib.postMessage({ lib: name });
+    } catch (e) {
+      loadingLibs.delete(name);
+      renderLibError(name, 'bridge unavailable');
+      finishLoading(false);
     }
+    return rendered;
   }
   window.__cmuxLibLoaded = function(name) {
-    libState[name] = 'ready';
-    var q = libQueue[name] || [];
-    libQueue[name] = [];
-    q.forEach(function(cb) { try { cb(); } catch (e) { /* ignore */ } });
+    loadedLibs.add(name);
+    var pending = loadingLibs.get(name);
+    if (pending) {
+      loadingLibs.delete(name);
+      pending.finish(true);
+    }
   };
 
   function renderLibError(libName, msg) {
@@ -1430,13 +1439,13 @@ html { scroll-behavior: smooth; }
     } catch (e) { /* ignore reinit failure */ }
 
     var blocks = contentEl.querySelectorAll('.cmux-mermaid:not([data-rendered])');
-    Array.prototype.forEach.call(blocks, function(el, i) {
+    return Promise.all(Array.from(blocks, function(el, i) {
       el.setAttribute('data-rendered', '1');
       var srcEl = el.querySelector('.cmux-source');
       var src = srcEl ? srcEl.textContent : el.textContent;
       var id = 'cmux-mermaid-' + Date.now() + '-' + i + '-' + Math.floor(Math.random() * 1e6);
       try {
-        mermaid.render(id, src).then(function(res) {
+        return mermaid.render(id, src).then(function(res) {
           el.innerHTML = res.svg;
           applyMermaidZoom(el);
           if (res.bindFunctions) { try { res.bindFunctions(el); } catch (e) {} }
@@ -1448,7 +1457,7 @@ html { scroll-behavior: smooth; }
         el.innerHTML = '<div class="cmux-render-error">Mermaid: '
           + escapeHtml(String((err && err.message) || err)) + '</div>';
       }
-    });
+    }));
   }
 
   function vegaPathSegments(path) {
@@ -1530,7 +1539,7 @@ html { scroll-behavior: smooth; }
     if (typeof vegaEmbed === 'undefined') { renderLibError('vega-lite', 'library missing'); return; }
     var isDark = darkMql.matches;
     var blocks = contentEl.querySelectorAll('.cmux-vega:not([data-rendered])');
-    Array.prototype.forEach.call(blocks, function(el) {
+    return Promise.all(Array.from(blocks, function(el) {
       el.setAttribute('data-rendered', '1');
       var srcEl = el.querySelector('.cmux-source');
       var raw = srcEl ? srcEl.textContent : el.textContent;
@@ -1544,7 +1553,7 @@ html { scroll-behavior: smooth; }
         el.innerHTML = '';
         var opts = { mode: mode, actions: false, renderer: 'svg' };
         if (isDark) { opts.theme = 'dark'; }
-        vegaEmbed(el, spec, opts).catch(function(err) {
+        return vegaEmbed(el, spec, opts).catch(function(err) {
           el.innerHTML = '<div class="cmux-render-error">Vega: '
             + escapeHtml(String((err && err.message) || err)) + '</div>';
         });
@@ -1552,7 +1561,7 @@ html { scroll-behavior: smooth; }
         el.innerHTML = '<div class="cmux-render-error">Vega spec: '
           + escapeHtml(String((e && e.message) || e)) + '</div>';
       }
-    });
+    }));
   }
 
   function renderMathBlocks() {
@@ -1582,20 +1591,22 @@ html { scroll-behavior: smooth; }
   }
 
   function postProcessSpecialBlocks() {
+    var renders = [];
     contentEl.querySelectorAll('pre .cmux-math, code .cmux-math').forEach(function(el) {
       el.replaceWith(document.createTextNode(el.textContent));
     });
     if (contentEl.querySelector('.cmux-math:not([data-rendered])')) {
-      loadLib('katex', renderMathBlocks);
+      renders.push(loadLib('katex', renderMathBlocks));
     }
     if (contentEl.querySelector('.cmux-mermaid:not([data-rendered])')) {
-      loadLib('mermaid', renderMermaidBlocks);
+      renders.push(loadLib('mermaid', renderMermaidBlocks));
     }
     if (contentEl.querySelector('.cmux-vega:not([data-rendered])')) {
-      loadLib('vega-lite', renderVegaBlocks);
+      renders.push(loadLib('vega-lite', renderVegaBlocks));
     }
     addCodeCopyButtons();
     markMarkdownFileLinks();
+    return Promise.all(renders);
   }
 
   function addCodeCopyButtons() {
@@ -1818,6 +1829,8 @@ html { scroll-behavior: smooth; }
     openMarkdownCandidate(rawPath);
   }, true);
 
+  var pendingBlockRenders = Promise.resolve();
+
   window.__cmuxRenderMarkdown = function(md) {
     try {
       headingSlugCounts = Object.create(null);
@@ -1834,11 +1847,12 @@ html { scroll-behavior: smooth; }
       }
       rewriteLocalImageSources();
       rewriteRemoteImageSources();
-      postProcessSpecialBlocks();
+      pendingBlockRenders = postProcessSpecialBlocks();
       if (didReplaceContent) {
         restoreMarkdownScrollState(scrollState);
       }
     } catch (e) {
+      pendingBlockRenders = Promise.resolve();
       contentEl.innerHTML =
         '<div style="color:#f85149;font-family:ui-monospace,monospace;white-space:pre-wrap;padding:8px 12px;border:1px solid #f85149;border-radius:6px;margin-bottom:12px">'
         + 'markdown render error: ' + escapeHtml(String((e && e.message) || e))
@@ -1846,44 +1860,30 @@ html { scroll-behavior: smooth; }
     }
   };
 
-  function cleanRenderedContentClone(options) {
-    if (!contentEl) { return null; }
-    options = options || {};
-    var restoreImageSources = options.restoreImageSources !== false;
-    var clone = contentEl.cloneNode(true);
+  function exportContent(doc) {
+    var clone = doc.importNode(contentEl, true);
+    clone.removeAttribute('style');
+    clone.style.fontFamily = contentEl.style.fontFamily;
+    clone.style.maxWidth = contentEl.style.maxWidth;
     clone.querySelectorAll('[data-source-line]').forEach(function(el) {
       el.removeAttribute('data-source-line');
     });
-    clone.querySelectorAll('.cmux-code-copy-button').forEach(function(el) {
+    var controls = clone.querySelectorAll('.cmux-code-copy-button, .cmux-remote-image-placeholder');
+    controls.forEach(function(el) {
       el.remove();
     });
-    clone.querySelectorAll('.cmux-remote-image-placeholder').forEach(function(el) {
-      el.remove();
-    });
-    clone.querySelectorAll('img[data-cmux-original-src]').forEach(function(el) {
-      var originalSrc = el.getAttribute('data-cmux-original-src') || '';
-      if (restoreImageSources && originalSrc) {
-        el.setAttribute('src', originalSrc);
-      } else if (!restoreImageSources) {
-        el.removeAttribute('src');
-      }
-      el.removeAttribute('data-cmux-original-src');
-    });
-    clone.querySelectorAll('img[data-cmux-remote-src]').forEach(function(el) {
-      var remoteSrc = unescapeDataAttribute(el.getAttribute('data-cmux-remote-src'));
-      if (restoreImageSources && remoteSrc) {
-        el.setAttribute('src', remoteSrc);
-        el.hidden = false;
-      } else if (!restoreImageSources) {
-        el.removeAttribute('src');
+    clone.querySelectorAll('img[data-cmux-remote-src]').forEach(function(img) {
+      if (img.hidden) {
+        img.replaceWith(doc.createTextNode(img.alt));
+      } else {
+        img.setAttribute('src', unescapeDataAttribute(img.getAttribute('data-cmux-remote-src')));
       }
     });
-    if (!restoreImageSources) {
-      clone.querySelectorAll('img').forEach(function(el) {
-        el.removeAttribute('src');
-        el.removeAttribute('srcset');
-      });
-    }
+    clone.querySelectorAll('a[href]').forEach(function(link) {
+      var href = link.getAttribute('href').trim();
+      if (!href || href.charAt(0) === '#') { return; }
+      try { link.setAttribute('href', new URL(href, document.baseURI).href); } catch (e) {}
+    });
     clone.querySelectorAll('.cmux-mermaid svg[data-cmux-mermaid-original-max-width]').forEach(function(el) {
       mermaidRestoreOriginalSizing(el);
     });
@@ -1905,31 +1905,58 @@ html { scroll-behavior: smooth; }
     return clone;
   }
 
-  window.__cmuxRenderedHTML = function() {
-    var clone = cleanRenderedContentClone({ restoreImageSources: true });
-    if (!clone) { return ''; }
-    return clone.innerHTML;
-  };
+  async function waitForBlockRenders() {
+    var renders;
+    do {
+      renders = pendingBlockRenders;
+      await renders;
+    } while (renders !== pendingBlockRenders);
+  }
 
-  window.__cmuxRenderedText = function() {
-    var clone = cleanRenderedContentClone({ restoreImageSources: false });
-    if (!clone) { return ''; }
-    var wrapper = document.createElement('div');
-    var width = Math.max(1, Math.ceil(contentEl.getBoundingClientRect().width || contentEl.clientWidth || 800));
-    wrapper.setAttribute('aria-hidden', 'true');
-    wrapper.style.position = 'fixed';
-    wrapper.style.left = '-100000px';
-    wrapper.style.top = '0';
-    wrapper.style.width = width + 'px';
-    wrapper.style.pointerEvents = 'none';
-    wrapper.style.contain = 'layout style';
-    wrapper.appendChild(clone);
-    document.body.appendChild(wrapper);
+  window.__cmuxExportHTML = async function(title) {
+    var timeout;
     try {
-      return clone.innerText || clone.textContent || '';
+      await Promise.race([
+        waitForBlockRenders(),
+        new Promise(function(_, reject) {
+          timeout = window.setTimeout(function() {
+            reject(new Error('Timed out waiting for Markdown blocks'));
+          }, 10000);
+        })
+      ]);
     } finally {
-      wrapper.remove();
+      window.clearTimeout(timeout);
     }
+
+    var doc = document.implementation.createHTMLDocument(title);
+    var charset = doc.createElement('meta');
+    charset.setAttribute('charset', 'utf-8');
+    var viewport = doc.createElement('meta');
+    viewport.name = 'viewport';
+    viewport.content = 'width=device-width, initial-scale=1';
+    var policy = doc.createElement('meta');
+    policy.httpEquiv = 'Content-Security-Policy';
+    policy.content = "default-src 'none'; img-src data: https:; "
+      + "style-src 'unsafe-inline'; font-src data:";
+    doc.head.prepend(charset, viewport, policy);
+    document.head.querySelectorAll('style').forEach(function(style) {
+      var copy = doc.importNode(style, true);
+      if (style === lightSheet || style === darkSheet) {
+        copy.removeAttribute('disabled');
+        copy.media = style === darkSheet
+          ? '(prefers-color-scheme: dark)'
+          : '(prefers-color-scheme: light)';
+      }
+      doc.head.appendChild(copy);
+    });
+
+    var content = exportContent(doc);
+    var localImages = Array.from(
+      content.querySelectorAll('img[src^="cmux-local-image://"]'),
+      function(img) { return img.getAttribute('src'); }
+    );
+    doc.body.appendChild(content);
+    return { html: '<!doctype html>\n' + doc.documentElement.outerHTML, localImages: localImages };
   };
 
   var darkMql = window.matchMedia('(prefers-color-scheme: dark)');

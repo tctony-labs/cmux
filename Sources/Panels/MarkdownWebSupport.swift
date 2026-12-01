@@ -113,12 +113,8 @@ final class MarkdownRendererSession {
         ownedCoordinator.close()
     }
 
-    func renderedHTML(markdown: String? = nil) async -> String? {
-        await ownedCoordinator.renderedHTML(markdown: markdown)
-    }
-
-    func renderedText() async -> String? {
-        await ownedCoordinator.renderedText()
+    func exportHTML(markdown: String, title: String) async throws -> String {
+        try await ownedCoordinator.exportHTML(markdown: markdown, title: title)
     }
 
     func scrollToAnchor(_ anchor: String) {

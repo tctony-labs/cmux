@@ -147536,29 +147536,6 @@
         }
       }
     },
-    "markdown.copyConfirm.html": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied as HTML"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HTMLとしてコピーしました"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已复制为HTML"
-          }
-        }
-      }
-    },
     "markdown.copyConfirm.markdown": {
       "extractionState": "manual",
       "localizations": {
@@ -147595,6 +147572,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "路径已复制"
+          }
+        }
+      }
+    },
+    "markdown.exportConfirm.html": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTML exported"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导出 HTML"
+          }
+        }
+      }
+    },
+    "markdown.exportError.html": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't export HTML"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法导出 HTML"
           }
         }
       }
@@ -147748,46 +147759,6 @@
         }
       }
     },
-    "markdown.toolbar.copy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制"
-          }
-        }
-      }
-    },
-    "markdown.toolbar.copyHTML": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy as HTML"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HTMLとしてコピー"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制HTML"
-          }
-        }
-      }
-    },
     "markdown.toolbar.copyMarkdown": {
       "extractionState": "manual",
       "localizations": {
@@ -147807,6 +147778,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制Markdown"
+          }
+        }
+      }
+    },
+    "markdown.toolbar.copyOrExport": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy or Export"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制或导出"
+          }
+        }
+      }
+    },
+    "markdown.toolbar.exportHTML": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export HTML"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 HTML"
           }
         }
       }

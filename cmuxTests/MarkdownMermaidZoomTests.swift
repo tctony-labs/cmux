@@ -169,23 +169,24 @@ final class MarkdownMermaidZoomTests {
     }
 
     private func exportedMermaidSnapshot(in webView: WKWebView) async throws -> [String: String] {
-        let result = try await webView.evaluateJavaScript(
+        let result = try await webView.callAsyncJavaScript(
             """
-            (function() {
-              var wrapper = document.createElement('div');
-              wrapper.innerHTML = window.__cmuxRenderedHTML();
-              var svg = wrapper.querySelector('.cmux-mermaid svg');
-              if (!svg) { return {}; }
-              return {
-                width: svg.style.width || '',
-                height: svg.style.height || '',
-                maxWidth: svg.style.maxWidth || '',
-                hasCmuxData: Array.prototype.some.call(svg.attributes || [], function(attr) {
-                  return String(attr.name || '').indexOf('data-cmux-') === 0;
-                }) ? '1' : '0'
-              };
-            })();
-            """
+            const snapshot = await window.__cmuxExportHTML('Mermaid');
+            const doc = new DOMParser().parseFromString(snapshot.html, 'text/html');
+            const svg = doc.querySelector('.cmux-mermaid svg');
+            if (!svg) { return {}; }
+            const hasCmuxData = Array.from(svg.attributes)
+              .some(attr => attr.name.startsWith('data-cmux-'));
+            return {
+              width: svg.style.width || '',
+              height: svg.style.height || '',
+              maxWidth: svg.style.maxWidth || '',
+              hasCmuxData: hasCmuxData ? '1' : '0'
+            };
+            """,
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
         )
         guard let raw = result as? [String: Any] else { return [:] }
         return raw.reduce(into: [String: String]()) { output, item in

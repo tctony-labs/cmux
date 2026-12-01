@@ -1,6 +1,8 @@
 import AppKit
 import CmuxFoundation
+import OSLog
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// SwiftUI view that renders a MarkdownPanel's content in a WKWebView using
@@ -15,9 +17,10 @@ import WebKit
 ///   - Rendering uses GitHub's actual markdown CSS, so tables, task lists,
 ///     nested lists, blockquotes, and code blocks look identical to what
 ///     users see on github.com.
-///   - We can copy the rendered HTML straight from the same source the user
-///     is reading.
+///   - The rendered document can be exported as a standalone HTML file.
 struct MarkdownPanelView: View {
+    private static let logger = Logger(subsystem: "com.cmuxterm.app", category: "Markdown")
+
     @ObservedObject var panel: MarkdownPanel
     let isFocused: Bool
     let isVisibleInUI: Bool
@@ -27,14 +30,15 @@ struct MarkdownPanelView: View {
 
     @State private var focusFlashOpacity: Double = 0.0
     @State private var focusFlashAnimationGeneration: Int = 0
-    @State private var copyConfirmation: CopyConfirmation? = nil
-    @State private var copyConfirmationGeneration: Int = 0
+    @State private var toolbarConfirmation: ToolbarConfirmation? = nil
+    @State private var toolbarConfirmationGeneration: Int = 0
+    @State private var isExportingHTML = false
     @AppStorage(FilePreviewWordWrapSettings.key) private var fileEditorWordWrap = FilePreviewWordWrapSettings.defaultEnabled
 
-    private enum CopyConfirmation: Equatable {
+    private enum ToolbarConfirmation {
         case path
         case markdown
-        case html
+        case htmlExport
 
         var label: String {
             switch self {
@@ -42,8 +46,11 @@ struct MarkdownPanelView: View {
                 return String(localized: "markdown.copyConfirm.path", defaultValue: "Path copied")
             case .markdown:
                 return String(localized: "markdown.copyConfirm.markdown", defaultValue: "Copied as Markdown")
-            case .html:
-                return String(localized: "markdown.copyConfirm.html", defaultValue: "Copied as HTML")
+            case .htmlExport:
+                return String(
+                    localized: "markdown.exportConfirm.html",
+                    defaultValue: "HTML exported"
+                )
             }
         }
     }
@@ -140,10 +147,11 @@ struct MarkdownPanelView: View {
             }
             markdownModeButton
             MarkdownPanelToolbar(
-                confirmation: copyConfirmation?.label,
+                confirmation: toolbarConfirmation?.label,
+                isExportingHTML: isExportingHTML,
                 onCopyPath: { copyFilePath() },
                 onCopyMarkdown: { copyAsMarkdown() },
-                onCopyHTML: { copyAsHTML() }
+                onExportHTML: { exportHTML() }
             )
             FileExternalOpenMenu(
                 fileURL: URL(fileURLWithPath: panel.filePath),
@@ -209,45 +217,87 @@ struct MarkdownPanelView: View {
         themeBackgroundColor.isLightColor ? .light : .dark
     }
 
-    // MARK: - Copy actions
+    // MARK: - Toolbar actions
 
     private func copyFilePath() {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(panel.filePath, forType: .string)
-        flashCopyConfirmation(.path)
+        flashToolbarConfirmation(.path)
     }
 
     private func copyAsMarkdown() {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(panel.content, forType: .string)
-        flashCopyConfirmation(.markdown)
+        flashToolbarConfirmation(.markdown)
     }
 
-    private func copyAsHTML() {
+    private func exportHTML() {
+        let sourceURL = URL(fileURLWithPath: panel.filePath)
+        let documentName = sourceURL.deletingPathExtension().lastPathComponent
+        let window = NSApp.keyWindow
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.html]
+        savePanel.nameFieldStringValue = documentName + ".html"
+        savePanel.directoryURL = FileManager.default.urls(
+            for: .downloadsDirectory,
+            in: .userDomainMask
+        ).first
+        savePanel.canCreateDirectories = true
+
+        isExportingHTML = true
         Task { @MainActor in
-            guard let html = await panel.rendererSession.renderedHTML(markdown: panel.content) else { return }
-            let text = await panel.rendererSession.renderedText() ?? panel.content
-            let pb = NSPasteboard.general
-            pb.clearContents()
-            // public.html for rich-text-aware targets (Notes, Mail, Pages, ...)
-            // and a plain-text fallback so plain editors still receive content.
-            pb.setString(html, forType: .html)
-            pb.setString(text, forType: .string)
-            flashCopyConfirmation(.html)
+            defer { isExportingHTML = false }
+            let response = if let window {
+                await savePanel.beginSheetModal(for: window)
+            } else {
+                await savePanel.begin()
+            }
+            guard response == .OK, let destination = savePanel.url else { return }
+
+            do {
+                let html = try await panel.rendererSession.exportHTML(
+                    markdown: panel.content,
+                    title: documentName
+                )
+                try await Task.detached(priority: .utility) {
+                    try html.write(to: destination, atomically: true, encoding: .utf8)
+                }.value
+                Self.logger.debug("Markdown HTML exported")
+                flashToolbarConfirmation(.htmlExport)
+            } catch {
+                let failure = error as NSError
+                let domain = failure.domain
+                Self.logger.error(
+                    "Markdown HTML export failed (\(domain, privacy: .public) \(failure.code))"
+                )
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = String(
+                    localized: "markdown.exportError.html",
+                    defaultValue: "Couldn't export HTML"
+                )
+                if domain == NSCocoaErrorDomain {
+                    alert.informativeText = failure.localizedDescription
+                }
+                if let window {
+                    _ = await alert.beginSheetModal(for: window)
+                } else {
+                    alert.runModal()
+                }
+            }
         }
     }
 
-    private func flashCopyConfirmation(_ kind: CopyConfirmation) {
-        copyConfirmationGeneration &+= 1
-        let generation = copyConfirmationGeneration
-        copyConfirmation = kind
+    private func flashToolbarConfirmation(_ kind: ToolbarConfirmation) {
+        toolbarConfirmationGeneration &+= 1
+        let generation = toolbarConfirmationGeneration
+        toolbarConfirmation = kind
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
-            guard copyConfirmationGeneration == generation else { return }
-            if copyConfirmation == kind {
-                copyConfirmation = nil
+            if toolbarConfirmationGeneration == generation {
+                toolbarConfirmation = nil
             }
         }
     }
@@ -283,9 +333,10 @@ struct MarkdownPanelView: View {
 
 private struct MarkdownPanelToolbar: View {
     let confirmation: String?
+    let isExportingHTML: Bool
     let onCopyPath: () -> Void
     let onCopyMarkdown: () -> Void
-    let onCopyHTML: () -> Void
+    let onExportHTML: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -310,12 +361,13 @@ private struct MarkdownPanelToolbar: View {
                         defaultValue: "Copy as Markdown"
                     ))
                 }
-                Button(action: onCopyHTML) {
+                Button(action: onExportHTML) {
                     Text(String(
-                        localized: "markdown.toolbar.copyHTML",
-                        defaultValue: "Copy as HTML"
+                        localized: "markdown.toolbar.exportHTML",
+                        defaultValue: "Export HTML"
                     ))
                 }
+                .disabled(isExportingHTML)
             } label: {
                 PanelHeaderIconGlyph(systemName: "doc.on.doc")
             }
@@ -324,13 +376,13 @@ private struct MarkdownPanelToolbar: View {
             .menuIndicator(.hidden)
             .foregroundColor(.secondary)
             .frame(width: 20, height: 20)
-            .help(copyLabel)
-            .accessibilityLabel(copyLabel)
+            .help(menuLabel)
+            .accessibilityLabel(menuLabel)
         }
         .animation(.easeOut(duration: 0.15), value: confirmation)
     }
 
-    private var copyLabel: String {
-        String(localized: "markdown.toolbar.copy", defaultValue: "Copy")
+    private var menuLabel: String {
+        String(localized: "markdown.toolbar.copyOrExport", defaultValue: "Copy or Export")
     }
 }

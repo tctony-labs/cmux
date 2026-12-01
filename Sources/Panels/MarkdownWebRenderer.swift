@@ -316,28 +316,54 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             }
         }
 
-        func renderedHTML(markdown: String? = nil) async -> String? {
-            guard isLoaded else { return nil }
-            if let markdown {
-                guard await renderMarkdownForExport(markdown) else { return nil }
-            }
-            // We export an explicit "rendered HTML" getter from JS so callers
-            // get the *content* div only, without the shell <style>/<script>.
-            return await evaluateString("window.__cmuxRenderedHTML && window.__cmuxRenderedHTML()")
+        private enum HTMLExportError: Error {
+            case previewUnavailable
         }
 
-        func renderedText() async -> String? {
-            guard isLoaded else { return nil }
-            return await evaluateString("window.__cmuxRenderedText && window.__cmuxRenderedText()")
-        }
+        func exportHTML(markdown: String, title: String) async throws -> String {
+            guard let webView, isLoaded else { throw HTMLExportError.previewUnavailable }
+            update(markdown: markdown, theme: lastTheme ?? pendingTheme)
 
-        private func evaluateString(_ script: String) async -> String? {
-            guard let webView else { return nil }
-            do {
-                return try await webView.evaluateJavaScript(script) as? String
-            } catch {
-                return nil
+            let result = try await webView.callAsyncJavaScript(
+                "return await window.__cmuxExportHTML(title);",
+                arguments: ["title": title],
+                in: nil,
+                contentWorld: .page
+            )
+            guard let snapshot = result as? [String: Any],
+                  let html = snapshot["html"] as? String,
+                  let sources = snapshot["localImages"] as? [String] else {
+                throw HTMLExportError.previewUnavailable
             }
+            guard !sources.isEmpty else { return html }
+
+            var imageData: [String: String] = [:]
+            for source in Set(sources) {
+                guard let url = URL(string: source) else { continue }
+                let image = await imageLoadTask(for: url).value
+                guard !image.data.isEmpty else { continue }
+                let base64 = image.data.base64EncodedString()
+                imageData[source] = "data:\(image.mimeType);base64,\(base64)"
+            }
+
+            let embeddedHTML = try await webView.callAsyncJavaScript(
+                """
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                for (const img of doc.querySelectorAll('img[src^="cmux-local-image://"]')) {
+                  const data = images[img.getAttribute('src')];
+                  if (data) img.setAttribute('src', data);
+                  else img.removeAttribute('src');
+                }
+                return '<!doctype html>\\n' + doc.documentElement.outerHTML;
+                """,
+                arguments: ["html": html, "images": imageData],
+                in: nil,
+                contentWorld: .page
+            )
+            guard let embeddedHTML = embeddedHTML as? String else {
+                throw HTMLExportError.previewUnavailable
+            }
+            return embeddedHTML
         }
 
         private func applyTheme(_ theme: MarkdownWebTheme) {
@@ -398,22 +424,6 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             webView.evaluateJavaScript(script) { [weak self] result, error in
                 guard error == nil, result as? Bool == true, self?.pendingAnchor == anchor else { return }
                 self?.pendingAnchor = nil
-            }
-        }
-
-        private func renderMarkdownForExport(_ markdown: String) async -> Bool {
-            guard let webView, isLoaded else { return false }
-            guard let js = Self.renderMarkdownScript(markdown) else { return false }
-            do {
-                _ = try await webView.evaluateJavaScript(js)
-                lastMarkdown = markdown
-                pendingMarkdown = markdown
-                return true
-            } catch {
-#if DEBUG
-                NSLog("MarkdownPanel: renderMarkdownForExport evaluateJavaScript failed: \(error)")
-#endif
-                return false
             }
         }
 

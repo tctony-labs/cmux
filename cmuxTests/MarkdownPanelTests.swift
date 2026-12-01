@@ -878,7 +878,6 @@ final class MarkdownPanelTests: XCTestCase {
         let beforeCodeFiles = try XCTUnwrap(before["codeFiles"] as? [String])
         let beforeStyleCount = try XCTUnwrap(before["styleCount"] as? Int)
         let beforeBackgroundAttrCount = try XCTUnwrap(before["backgroundAttrCount"] as? Int)
-        let beforeRenderedText = try XCTUnwrap(before["renderedText"] as? String)
         XCTAssertEqual(beforeImages.count, 8)
         XCTAssertEqual(beforePlaceholders.count, 7)
         XCTAssertEqual(beforeURLs.count, 7)
@@ -894,12 +893,17 @@ final class MarkdownPanelTests: XCTestCase {
         XCTAssertEqual(beforeCodeFiles, ["README.md"])
         XCTAssertEqual(beforeStyleCount, 0)
         XCTAssertEqual(beforeBackgroundAttrCount, 0)
-        XCTAssertFalse(beforeRenderedText.contains(expectedBlockedTitle))
-        XCTAssertFalse(beforeRenderedText.contains(expectedLoadButton))
-        XCTAssertFalse(beforeRenderedText.contains(expectedCopyURLButton))
-        XCTAssertFalse(beforeRenderedText.contains(expectedOpenURLButton))
-        XCTAssertTrue(beforeRenderedText.contains("Visible details summary"))
-        XCTAssertFalse(beforeRenderedText.contains("Hidden details text"))
+        let export = try await webView.callAsyncJavaScript(
+            "return (await window.__cmuxExportHTML('Remote images')).html;",
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
+        )
+        let html = try XCTUnwrap(export as? String)
+        XCTAssertFalse(html.contains("https://images.example.com/pixel.png"))
+        XCTAssertTrue(html.contains("HTTPS remote"))
+        XCTAssertTrue(html.contains("<summary>Visible details summary</summary>"))
+        XCTAssertTrue(html.contains("Hidden details text"))
         let remoteManagedImages = beforeImages.filter { !((($0["remoteSrc"] as? String) ?? "").isEmpty) }
         XCTAssertEqual(remoteManagedImages.count, 7)
         for image in remoteManagedImages {
@@ -1396,6 +1400,7 @@ final class MarkdownPanelTests: XCTestCase {
         let result = try await webView.evaluateJavaScript(
             """
             (function() {
+              var content = document.getElementById('content');
               return {
                 images: Array.prototype.slice.call(document.querySelectorAll('img')).map(function(img) {
                   return {
@@ -1425,9 +1430,8 @@ final class MarkdownPanelTests: XCTestCase {
                 codeFiles: Array.prototype.slice.call(document.querySelectorAll('code[data-cmux-file]')).map(function(el) {
                   return decodeURIComponent(el.getAttribute('data-cmux-file') || '');
                 }),
-                styleCount: document.getElementById('content').querySelectorAll('style').length,
-                backgroundAttrCount: document.getElementById('content').querySelectorAll('[background]').length,
-                renderedText: window.__cmuxRenderedText ? window.__cmuxRenderedText() : ''
+                styleCount: content.querySelectorAll('style').length,
+                backgroundAttrCount: content.querySelectorAll('[background]').length
               };
             })();
             """
