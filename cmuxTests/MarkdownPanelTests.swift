@@ -778,6 +778,7 @@ final class MarkdownPanelTests: XCTestCase {
         let webView = MarkdownWebView(frame: frame, configuration: configuration)
         coordinator.webView = webView
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = webView
         window.orderFrontRegardless()
         defer {

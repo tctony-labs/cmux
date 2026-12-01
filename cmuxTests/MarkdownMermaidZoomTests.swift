@@ -24,6 +24,7 @@ final class MarkdownMermaidZoomTests {
         let coordinator = MarkdownWebRenderer.Coordinator()
         coordinator.webView = webView
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = webView
         window.orderFrontRegardless()
         defer {
@@ -88,7 +89,7 @@ final class MarkdownMermaidZoomTests {
         coordinator.setFontSize(MarkdownFontSizeSettings.defaultPointSize * 2)
         let fittedZoomed = try await waitForMermaidSnapshot(in: webView, expectedZoom: 2)
         let fittedZoomedWidth = try #require(fittedZoomed["width"])
-        #expect(fittedZoomedWidth > fittedWidth * 1.8)
+        #expect(abs(fittedZoomedWidth / fittedWidth - 2) <= 0.05)
         #expect((try #require(fittedZoomed["leftOffset"])) >= -1)
 
         let widerFrame = NSRect(x: 0, y: 0, width: 960, height: 480)
@@ -148,6 +149,7 @@ final class MarkdownMermaidZoomTests {
                 containerWidth: containerRect ? (containerRect.width || 0) : 0,
                 leftOffset: containerRect ? ((rect.left || 0) - (containerRect.left || 0)) : 0,
                 proseHeight: proseRect ? (proseRect.height || 0) : 0,
+                viewportWidth: window.innerWidth,
                 zoom: Number.isFinite(zoom) ? zoom : 1
               };
             })();
@@ -157,6 +159,11 @@ final class MarkdownMermaidZoomTests {
         var snapshot: [String: Double] = [:]
         for (key, value) in raw {
             if let number = value as? NSNumber { snapshot[key] = number.doubleValue }
+        }
+        guard let viewportWidth = snapshot["viewportWidth"], viewportWidth > 0 else { return nil }
+        let pointsPerCSSPixel = Double(webView.bounds.width) / viewportWidth
+        for key in ["width", "containerWidth", "leftOffset", "proseHeight"] {
+            snapshot[key] = snapshot[key].map { $0 * pointsPerCSSPixel }
         }
         return snapshot
     }
