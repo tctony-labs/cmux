@@ -1252,7 +1252,8 @@ html { scroll-behavior: smooth; }
   var mermaidInitialized = false;
   var cmuxMarkdownZoom = 1;
   var mermaidResizeObserver = null;
-  var mermaidObservedWidth = 0;
+  var mermaidObservedColumnWidth = 0;
+  var mermaidObservedViewportWidth = 0;
 
   function normalizedMarkdownZoom(value) {
     var zoom = Number(value);
@@ -1342,7 +1343,7 @@ html { scroll-behavior: smooth; }
     return { width: width, height: height };
   }
 
-  function mermaidCurrentBaseSize(svg, natural) {
+  function mermaidBaseSize(svg, natural, columnWidthAdjustment) {
     var container = svg.closest ? svg.closest('.cmux-mermaid') : svg.parentElement;
     var rect = container && container.getBoundingClientRect ? container.getBoundingClientRect() : null;
     var containerWidth = rect ? rect.width : NaN;
@@ -1351,38 +1352,31 @@ html { scroll-behavior: smooth; }
     }
     var width = natural.width;
     if (Number.isFinite(containerWidth) && containerWidth > 0) {
-      width = Math.min(containerWidth, natural.width);
+      width = Math.min(containerWidth + columnWidthAdjustment, natural.width);
     }
     return { width: width, height: width * (natural.height / natural.width) };
   }
 
-  function mermaidContentWidth(entry) {
-    return Math.round(
-      (entry && entry.contentRect && entry.contentRect.width) ||
-      contentEl.getBoundingClientRect().width ||
-      contentEl.clientWidth ||
-      0
-    );
+  function mermaidDefaultColumnWidth(viewportWidth) {
+    var bodyStyle = window.getComputedStyle(document.body);
+    var padding = parseFloat(bodyStyle.paddingLeft) + parseFloat(bodyStyle.paddingRight);
+    var maxWidth = parseFloat(window.getComputedStyle(contentEl).maxWidth);
+    return Math.min(viewportWidth * cmuxMarkdownZoom - padding, maxWidth);
   }
 
   function ensureMermaidResizeObserver() {
     if (mermaidResizeObserver || typeof ResizeObserver === 'undefined' || !contentEl) { return; }
-    mermaidObservedWidth = mermaidContentWidth(null);
-    mermaidResizeObserver = new ResizeObserver(function(entries) {
-      var width = mermaidContentWidth(entries && entries[0]);
-      if (width <= 0) { return; }
-      if (Math.abs(cmuxMarkdownZoom - 1) <= 0.0001) {
-        mermaidObservedWidth = width;
-        return;
-      }
-      if (width === mermaidObservedWidth) { return; }
-      mermaidObservedWidth = width;
+    mermaidResizeObserver = new ResizeObserver(function() {
+      if (Math.abs(cmuxMarkdownZoom - 1) <= 0.0001) { return; }
+      if (contentEl.clientWidth === mermaidObservedColumnWidth &&
+          document.documentElement.clientWidth === mermaidObservedViewportWidth) { return; }
       applyMermaidZoom(contentEl);
     });
     mermaidResizeObserver.observe(contentEl);
+    mermaidResizeObserver.observe(document.documentElement);
   }
 
-  function applyMermaidZoomToSVG(svg) {
+  function applyMermaidZoomToSVG(svg, columnWidthAdjustment) {
     if (!svg) { return; }
     var natural = mermaidIntrinsicSize(svg);
     if (!natural) { return; }
@@ -1391,14 +1385,11 @@ html { scroll-behavior: smooth; }
       svg.setAttribute('data-cmux-mermaid-zoom', '1');
       return;
     }
-    var base = mermaidCurrentBaseSize(svg, natural);
-    // WKWebView pageZoom scales markdown text metrics here, but Mermaid SVG bounds stay fixed.
-    var width = Math.max(1, base.width * cmuxMarkdownZoom);
-    var height = Math.max(1, base.height * cmuxMarkdownZoom);
+    var base = mermaidBaseSize(svg, natural, columnWidthAdjustment);
     svg.style.maxWidth = '';
     svg.setAttribute('data-cmux-mermaid-scaled', '1');
-    svg.style.width = width + 'px';
-    svg.style.height = height + 'px';
+    svg.style.width = Math.max(1, base.width) + 'px';
+    svg.style.height = Math.max(1, base.height) + 'px';
     svg.setAttribute('data-cmux-mermaid-zoom', String(cmuxMarkdownZoom));
   }
 
@@ -1406,12 +1397,21 @@ html { scroll-behavior: smooth; }
     ensureMermaidResizeObserver();
     var scope = root || contentEl;
     if (!scope || !scope.querySelectorAll) { return; }
-    Array.prototype.forEach.call(scope.querySelectorAll('.cmux-mermaid svg'), applyMermaidZoomToSVG);
+    mermaidObservedColumnWidth = contentEl.clientWidth;
+    mermaidObservedViewportWidth = document.documentElement.clientWidth;
+    var diagrams = scope.querySelectorAll('.cmux-mermaid svg');
+    if (!diagrams.length) { return; }
+
+    // Page zoom already scales SVGs. Keep each diagram fitted to the column at 100% zoom.
+    var defaultColumnWidth = mermaidDefaultColumnWidth(mermaidObservedViewportWidth);
+    var columnWidthAdjustment = defaultColumnWidth - mermaidObservedColumnWidth;
+    diagrams.forEach(function(svg) {
+      applyMermaidZoomToSVG(svg, columnWidthAdjustment);
+    });
   }
 
   window.__cmuxSetMarkdownZoom = function(zoom) {
     cmuxMarkdownZoom = normalizedMarkdownZoom(zoom);
-    mermaidObservedWidth = mermaidContentWidth(null);
     applyMermaidZoom(contentEl);
   };
 
