@@ -3027,6 +3027,7 @@ class GhosttyApp {
         switch report?.app ?? GHOSTTY_PROGRAM_STATUS_APP_UNSPECIFIED {
         case GHOSTTY_PROGRAM_STATUS_APP_CODEX: agent = .codex
         case GHOSTTY_PROGRAM_STATUS_APP_CLAUDE_CODE: agent = .claude
+        case GHOSTTY_PROGRAM_STATUS_APP_ANTIGRAVITY: agent = .antigravity
         case GHOSTTY_PROGRAM_STATUS_APP_UNSPECIFIED: agent = nil
         default: return false
         }

@@ -37,8 +37,8 @@ Existing `manaflow-ai/ghostty` release and checksum references below are histori
 
 ## Current fork changes
 
-Current cmux pinned fork head: `373a88b13` on the permanent `cmux` branch.
-Preserve the `OSC 7501` parser and `GHOSTTY_ACTION_PROGRAM_STATUS` when merging upstream terminal changes. The action reports Codex and Claude Code status on the emitting surface, including when the TUI uses a daemon. Ghostty answers the capability query on the PTY when the embedder accepts the query action. The action callback receives the app, state, and OSC payload for session identifiers and notification text.
+Current cmux pinned fork head: `4923c3e1e` on the permanent `cmux` branch.
+Preserve the `OSC 7501` parser and `GHOSTTY_ACTION_PROGRAM_STATUS` when merging upstream terminal changes. The action reports Codex, Claude Code, and Antigravity CLI status on the emitting surface, including when the TUI uses a daemon. Ghostty answers the capability query on the PTY when the embedder accepts the query action. The action callback receives the app, state, and OSC payload for session identifiers and notification text.
 
 The earlier head `ac1f42cd6` introduced OSC 7501 for Codex. The head `41646f195` adds the arm64 GhosttyKit release workflow and disables inherited workflow push triggers. Preserve `.github/workflows/ghosttykit-tctony.yml` when merging upstream workflow changes.
 

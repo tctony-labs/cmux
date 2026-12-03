@@ -9,6 +9,7 @@ extension Workspace {
     enum TerminalProgramAgent: String, CaseIterable, Sendable {
         case codex
         case claude = "claude_code"
+        case antigravity
     }
 
     struct TerminalProgram: Hashable, Sendable {
