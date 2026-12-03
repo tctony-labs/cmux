@@ -181,6 +181,52 @@ struct TerminalProgramStatusTests {
     }
 
 #if DEBUG
+    @Test func antigravityOSCUpdatesSidebarStatusWithoutHooks() async throws {
+        let app = try #require(AppDelegate.shared)
+        let manager = TabManager()
+        let workspace = try #require(manager.selectedWorkspace)
+        let panelID = try #require(workspace.focusedPanelId)
+        let panel = try #require(workspace.terminalPanel(for: panelID))
+        let windowID = app.registerMainWindowContextForTesting(tabManager: manager)
+        defer {
+            panel.surface.teardownSurface()
+            app.unregisterMainWindowContextForTesting(windowId: windowID)
+        }
+
+        panel.surface.requestBackgroundSurfaceStartIfNeeded()
+        for _ in 0..<100 where panel.surface.surface == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let surface = try #require(
+            panel.surface.liveSurfaceForGhosttyAccess(reason: "antigravityOSCStatusTest")
+        )
+
+        func antigravityIcons() -> [String] {
+            workspace.sidebarStatusEntriesInDisplayOrder()
+                .filter { $0.key == "antigravity" }
+                .compactMap(\.icon)
+        }
+
+        let transitions = [
+            ("state=working:app=antigravity", ["bolt.fill"]),
+            ("state=blocked:kind=auth:app=antigravity", ["bell.fill"]),
+            ("state=done:app=antigravity", []),
+        ]
+        for (report, expectedIcons) in transitions {
+            let output = Data("\u{1B}]7501;\(report)\u{7}".utf8)
+            output.withUnsafeBytes { buffer in
+                guard let bytes = buffer.baseAddress?.assumingMemoryBound(to: CChar.self) else {
+                    return
+                }
+                ghostty_surface_process_output(surface, bytes, UInt(buffer.count))
+            }
+            for _ in 0..<100 where antigravityIcons() != expectedIcons {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(antigravityIcons() == expectedIcons)
+        }
+    }
+
     @Test func claudeOSCCompletionRecordsDecodedNotificationOnce() async throws {
         let app = try #require(AppDelegate.shared)
         let manager = TabManager()
