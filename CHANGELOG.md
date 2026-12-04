@@ -2,6 +2,15 @@
 
 All notable changes to cmux are documented here.
 
+## [0.64.40] - 2026-12-04
+
+### Added
+- Export Markdown previews as standalone HTML.
+- Show Antigravity CLI activity in the sidebar through OSC 7501.
+
+### Fixed
+- Keep Mermaid diagrams in sync with Markdown text zoom.
+
 ## [0.64.39] - 2026-11-29
 
 ### Fixed
