@@ -50,9 +50,8 @@ struct FeedEventClassifier {
         /// Resolved against the tool name so Claude's `ExitPlanMode` /
         /// `AskUserQuestion` approvals route to their dedicated kinds.
         case approvalRequest
-        /// A tool is about to run but no approval is pending. Telemetry
-        /// only. Used by agents that expose a *separate* approval event
-        /// (Claude, Codex, Hermes) so their pre-tool hook never escalates.
+        /// A tool is about to run. Telemetry only. The agent handles any
+        /// approval separately from the pre-tool event.
         case toolStart
         /// A tool is about to run and the agent has *no* dedicated approval
         /// event, so a side-effecting tool is escalated to an approval and
@@ -148,14 +147,9 @@ struct FeedEventClassifier {
     /// for that agent's `(event) -> semantic` mapping; events absent here
     /// resolve to ``FeedEventSemantic/unknown``.
     ///
-    /// The key distinction the registry encodes: agents with a *dedicated*
-    /// approval event (Claude `PermissionRequest`, Codex `PermissionRequest`,
-    /// Hermes `pre_approval_request`) classify their pre-tool event as
-    /// ``FeedEventSemantic/toolStart`` (always telemetry). Agents whose only
-    /// signal is the pre-tool event (gemini, copilot, …, handled by
-    /// ``genericFeedEventSemantics``) use
-    /// ``FeedEventSemantic/toolStartMaybeApproval`` so side-effecting tools
-    /// still escalate. Conflating the two is the bug behind #4985.
+    /// Use ``FeedEventSemantic/toolStart`` when approval is handled separately
+    /// from the pre-tool event. Integrations that use the pre-tool event to
+    /// request approval use ``FeedEventSemantic/toolStartMaybeApproval``.
     private static let feedEventSemanticRegistry: [String: [String: FeedEventSemantic]] = [
         "claude": [
             "PermissionRequest": .approvalRequest,
@@ -182,6 +176,11 @@ struct FeedEventClassifier {
             "Stop": .response,
             "SubagentStop": .subagentResponse,
             "Notification": .statusNotification,
+        ],
+        "antigravity": [
+            // Older cmux installs still register PreToolUse. agy owns approvals.
+            "PreToolUse": .toolStart,
+            "PostToolUse": .toolEnd,
         ],
         "cursor": [
             // Cursor invokes beforeShellExecution for every shell command.

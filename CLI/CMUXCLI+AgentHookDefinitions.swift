@@ -276,7 +276,7 @@ extension CMUXCLI {
             ],
             aliases: ["agy"],
             sessionEndIsTurnBoundary: true,
-            feedHookEvents: ["PreToolUse", "PostToolUse"]
+            feedHookEvents: ["PostToolUse"]
         ),
         AgentHookDef(
             name: "rovodev", displayName: "Rovo Dev", statusKey: "rovodev",
