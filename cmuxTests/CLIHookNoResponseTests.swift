@@ -52,6 +52,12 @@ struct CLIHookNoResponseTests {
             FeedHookCase(source: "gemini", event: "PreToolUse", toolName: "read", pidKey: "CMUX_GEMINI_PID"),
             FeedHookCase(source: "kiro", event: "postToolUse", toolName: "fs_write", pidKey: "CMUX_KIRO_PID"),
             FeedHookCase(source: "hermes-agent", event: "pre_tool_call", toolName: "terminal", pidKey: "CMUX_HERMES_AGENT_PID"),
+            FeedHookCase(
+                source: "antigravity",
+                event: "PreToolUse",
+                toolName: "run_command",
+                pidKey: "CMUX_ANTIGRAVITY_PID"
+            ),
             FeedHookCase(source: "antigravity", event: "PostToolUse", toolName: "run_command", pidKey: "CMUX_ANTIGRAVITY_PID"),
         ]
 
