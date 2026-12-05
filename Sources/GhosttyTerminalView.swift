@@ -3571,13 +3571,32 @@ class GhosttyApp {
             // URL semantics are preserved.
             let fileURLHost = target.url.host
             if target.url.isFileURL,
-               fileURLHost == nil || fileURLHost?.isEmpty == true || fileURLHost == "localhost" {
+               fileURLHost == nil || fileURLHost?.isEmpty == true || fileURLHost?.lowercased() == "localhost" {
                 let fileURL = target.url
                 let routed: Bool = performOnMain {
                     guard let termSurface = surfaceView.terminalSurface,
                           let workspace = termSurface.owningWorkspace(),
-                          !workspace.isRemoteTerminalSurface(termSurface.id),
-                          CommandClickFileOpenRouter.shouldRouteInCmux(path: fileURL.path) else {
+                          !workspace.isRemoteTerminalSurface(termSurface.id) else {
+                        return false
+                    }
+                    if let reference = TerminalPathResolver().resolveLocalFileURLReference(fileURL),
+                       let lineNumber = reference.lineNumber {
+                        surfaceView.noteCommandClickOpenURLHandled()
+                        #if DEBUG
+                        cmuxDebugLog(
+                            "link.openURL resolvedLocalFileURL=\(reference.path) " +
+                            "line=\(lineNumber) " +
+                            "col=\(reference.columnNumber.map(String.init) ?? "nil")"
+                        )
+                        #endif
+                        PreferredEditorService(defaults: .standard).openInEmacs(
+                            URL(fileURLWithPath: reference.path),
+                            lineNumber: lineNumber,
+                            columnNumber: reference.columnNumber
+                        )
+                        return true
+                    }
+                    guard CommandClickFileOpenRouter.shouldRouteInCmux(path: fileURL.path) else {
                         return false
                     }
                     CommandClickFileOpenRouter.deferredOpenFileInCmux(

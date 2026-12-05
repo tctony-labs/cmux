@@ -199,6 +199,32 @@ extension String {
         return (pathToken, lineNumber, nil)
     }
 
+    /// Parses a file-URL fragment such as `L64`, `L64-L72`, `L64C5`, `L64:5`,
+    /// or `64-72` into a one-based line number and optional column number.
+    func terminalFileURLFragmentLocation() -> (lineNumber: Int, columnNumber: Int?)? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let parts = trimmed.split(
+            separator: "-",
+            maxSplits: 1,
+            omittingEmptySubsequences: false
+        )
+        guard let first = parts.first,
+              let start = first.fileURLFragmentEndpoint() else {
+            return nil
+        }
+
+        if parts.count == 2 {
+            guard let end = parts[1].fileURLFragmentEndpoint(),
+                  end.lineNumber >= start.lineNumber else {
+                return nil
+            }
+        }
+
+        return start
+    }
+
     /// Path-token candidates around a column of a visible terminal line: the
     /// raw whitespace-delimited segment first, then the shell-escape-aware
     /// token.
@@ -382,6 +408,35 @@ extension Substring {
             return nil
         }
         return value
+    }
+
+    /// Parses one endpoint of a file-URL line fragment (e.g. `L64`, `L64C5`,
+    /// `L64:5`, `64`, or `64:5`).
+    fileprivate func fileURLFragmentEndpoint() -> (lineNumber: Int, columnNumber: Int?)? {
+        guard !isEmpty else { return nil }
+
+        let body: Substring
+        if first == "L" || first == "l" {
+            body = dropFirst()
+        } else {
+            body = self
+        }
+        guard !body.isEmpty else { return nil }
+
+        if let separator = body.firstIndex(where: { $0 == "C" || $0 == "c" || $0 == ":" }) {
+            let linePart = body[..<separator]
+            let columnPart = body[body.index(after: separator)...]
+            guard let lineNumber = linePart.positiveDecimalInteger,
+                  let columnNumber = columnPart.positiveDecimalInteger else {
+                return nil
+            }
+            return (lineNumber, columnNumber)
+        }
+
+        guard let lineNumber = body.positiveDecimalInteger else {
+            return nil
+        }
+        return (lineNumber, nil)
     }
 }
 

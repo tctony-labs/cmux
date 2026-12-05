@@ -261,6 +261,91 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
             ) == relative
         )
     }
+
+    @Test(arguments: [
+        ("file:///Users/dev/project/config/agent-shell.el#L64-L72", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el#L64", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el#L64-72", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el#l64-l72", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el#L64C5", 64, 5),
+        ("file:///Users/dev/project/config/agent-shell.el#L64C5-L72C10", 64, 5),
+        ("file:///Users/dev/project/config/agent-shell.el#L64:5", 64, 5),
+        ("file:///Users/dev/project/config/agent-shell.el#64", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el#64-72", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el#64:5", 64, 5),
+        ("file://localhost/Users/dev/project/config/agent-shell.el#L64-L72", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el:64-72", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el:64", 64, nil),
+        ("file:///Users/dev/project/config/agent-shell.el:64:5", 64, 5),
+    ])
+    func resolvesLocalFileURLLocationReferences(
+        rawURL: String,
+        expectedLine: Int,
+        expectedColumn: Int?
+    ) throws {
+        let existingFile = "/Users/dev/project/config/agent-shell.el"
+        let url = try #require(URL(string: rawURL))
+        let reference = try #require(
+            TerminalPathResolver(fileExists: existsIn([existingFile]))
+                .resolveLocalFileURLReference(url)
+        )
+
+        #expect(reference.path == existingFile)
+        #expect(reference.lineNumber == expectedLine)
+        #expect(reference.columnNumber == expectedColumn)
+    }
+
+    @Test func resolvesPercentEncodedLocalFileURLLocation() throws {
+        let existingFile = "/Users/dev/My Config/agent-shell.el"
+        let url = try #require(URL(string: "file:///Users/dev/My%20Config/agent-shell.el#L64-L72"))
+        let reference = try #require(
+            TerminalPathResolver(fileExists: existsIn([existingFile]))
+                .resolveLocalFileURLReference(url)
+        )
+
+        #expect(reference.path == existingFile)
+        #expect(reference.lineNumber == 64)
+        #expect(reference.columnNumber == nil)
+    }
+
+    @Test(arguments: [
+        "file:///Users/dev/project/docs/readme.md#section-heading",
+        "file:///Users/dev/project/docs/readme.md#L0",
+        "file:///Users/dev/project/docs/readme.md#L72-L64",
+        "file:///Users/dev/project/docs/readme.md#L64C0",
+        "file:///Users/dev/project/docs/readme.md#L64-",
+    ])
+    func ignoresNonLineLocalFileURLFragments(rawURL: String) throws {
+        let existingFile = "/Users/dev/project/docs/readme.md"
+        let url = try #require(URL(string: rawURL))
+        let reference = try #require(
+            TerminalPathResolver(fileExists: existsIn([existingFile]))
+                .resolveLocalFileURLReference(url)
+        )
+
+        #expect(reference.path == existingFile)
+        #expect(reference.lineNumber == nil)
+        #expect(reference.columnNumber == nil)
+    }
+
+    @Test func rejectsNonLocalOrMissingFileURLs() throws {
+        let existingFile = "/Users/dev/project/config/agent-shell.el"
+        let resolver = TerminalPathResolver(fileExists: existsIn([existingFile]))
+
+        let remoteURL = try #require(
+            URL(string: "file://remotehost/Users/dev/project/config/agent-shell.el#L64-L72")
+        )
+        let missingURL = try #require(
+            URL(string: "file:///Users/dev/project/config/missing.el#L64-L72")
+        )
+        let webURL = try #require(
+            URL(string: "https://example.com/config/agent-shell.el#L64-L72")
+        )
+
+        #expect(resolver.resolveLocalFileURLReference(remoteURL) == nil)
+        #expect(resolver.resolveLocalFileURLReference(missingURL) == nil)
+        #expect(resolver.resolveLocalFileURLReference(webURL) == nil)
+    }
 }
 
 @Suite struct TerminalVisibleLineResolutionTests {

@@ -235,4 +235,41 @@ public struct TerminalPathResolver: Sendable {
         guard trimmed.hasPrefix("a/") || trimmed.hasPrefix("b/") else { return nil }
         return resolveQuicklookFileReference(String(trimmed.dropFirst(2)), cwd: cwd)
     }
+
+    /// Resolves a local `file://` URL to an existing path and optional source
+    /// location from its fragment (`#L64`, `#L64-L72`, `#L64C5`) or path
+    /// suffix (`:64`, `:64:5`, `:64-72`).
+    ///
+    /// - Parameter url: The `file://` URL from a terminal hyperlink.
+    /// - Returns: The existing standardized path and optional location, or `nil`.
+    public func resolveLocalFileURLReference(
+        _ url: URL
+    ) -> (path: String, lineNumber: Int?, columnNumber: Int?)? {
+        guard url.isFileURL else { return nil }
+
+        let host = url.host
+        guard host == nil || host?.isEmpty == true || host?.lowercased() == "localhost" else {
+            return nil
+        }
+
+        let rawPath = url.path
+        guard !rawPath.isEmpty else { return nil }
+
+        let standardizedPath = (rawPath as NSString).standardizingPath
+        if let fragment = url.fragment,
+           let location = fragment.terminalFileURLFragmentLocation(),
+           fileExists(standardizedPath) {
+            return (standardizedPath, location.lineNumber, location.columnNumber)
+        }
+
+        if let locationReference = rawPath.terminalFileLocationReference() {
+            let locationPath = (locationReference.pathToken as NSString).standardizingPath
+            if fileExists(locationPath) {
+                return (locationPath, locationReference.lineNumber, locationReference.columnNumber)
+            }
+        }
+
+        guard fileExists(standardizedPath) else { return nil }
+        return (standardizedPath, nil, nil)
+    }
 }
