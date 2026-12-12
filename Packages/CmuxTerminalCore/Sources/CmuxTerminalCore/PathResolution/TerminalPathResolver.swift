@@ -45,9 +45,9 @@ public struct TerminalPathResolver: Sendable {
     /// Resolves raw terminal text to an existing path and optional source
     /// location.
     ///
-    /// A trailing `:line`, `:line:column`, or `:start-end` suffix is treated
-    /// as terminal location metadata when the path before it exists. The first
-    /// line of a range is returned.
+    /// Recognizes `:line`, `:line:column`, and `:start-end` suffixes. If the
+    /// literal path is missing, also try line fragments such as `#L3-L8`.
+    /// Returns the start of a range.
     ///
     /// - Parameters:
     ///   - rawText: The raw text under the cursor or selection.
@@ -73,6 +73,9 @@ public struct TerminalPathResolver: Sendable {
                 )
             }
             references.append((token, nil, nil))
+            if let fragment = token.terminalLineFragment() {
+                references.append((fragment.pathToken, fragment.lineNumber, fragment.columnNumber))
+            }
 
             for reference in references {
                 let normalizedToken = reference.pathToken.trimmingCharacters(in: .whitespacesAndNewlines)

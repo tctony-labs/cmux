@@ -199,6 +199,22 @@ extension String {
         return (pathToken, lineNumber, nil)
     }
 
+    /// Plain paths require the L prefix so names such as `report#42` stay literal.
+    func terminalLineFragment() -> (pathToken: String, lineNumber: Int, columnNumber: Int?)? {
+        guard let hash = lastIndex(of: "#") else { return nil }
+        var path = self[..<hash]
+        var fragment = self[index(after: hash)...]
+        if path.first == "(", fragment.last == ")" {
+            path = path.dropFirst()
+            fragment = fragment.dropLast()
+        }
+        guard !path.isEmpty, fragment.first == "L" || fragment.first == "l",
+              let location = String(fragment).terminalFileURLFragmentLocation() else {
+            return nil
+        }
+        return (String(path), location.lineNumber, location.columnNumber)
+    }
+
     /// Parses a file-URL fragment such as `L64`, `L64-L72`, `L64C5`, `L64:5`,
     /// or `64-72` into a one-based line number and optional column number.
     func terminalFileURLFragmentLocation() -> (lineNumber: Int, columnNumber: Int?)? {
