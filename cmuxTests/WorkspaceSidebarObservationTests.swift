@@ -76,6 +76,66 @@ final class WorkspaceSidebarObservationTests: XCTestCase {
 @MainActor
 @Suite(.serialized)
 struct TerminalProgramStatusTests {
+    @Test func codexAsyncQuestionOverridesWorkingUntilAnswered() throws {
+        let workspace = Workspace()
+        let panelId = try #require(workspace.focusedPanelId)
+        let other = try #require(
+            workspace.newTerminalSplit(from: panelId, orientation: .horizontal)
+        )
+        for id in [panelId, other.id] {
+            workspace.updateTerminalProgramStatus(
+                panelId: id, agent: .codex, sessionID: nil, state: .working
+            )
+        }
+        func icons() -> [String?] {
+            workspace.sidebarStatusEntriesInDisplayOrder().map(\.icon)
+        }
+        var updates = 0
+        let subscription = workspace.sidebarObservationPublisher.sink { updates += 1 }
+        defer { subscription.cancel() }
+        let initial = updates
+
+        workspace.updatePanelTitle(panelId: other.id, title: "[ ! ] Action Required | cmux")
+        #expect(icons() == ["bell.fill"])
+        #expect(updates > initial)
+        let waiting = updates
+        workspace.updatePanelTitle(panelId: other.id, title: "[ . ] Action Required | cmux")
+        #expect(icons() == ["bell.fill"])
+        workspace.updatePanelTitle(panelId: other.id, title: "● [ ! ] Action Required | cmux")
+        #expect(icons() == ["bell.fill"])
+        #expect(updates == waiting)
+
+        workspace.updatePanelTitle(panelId: other.id, title: "⠹ cmux")
+        #expect(icons() == ["bolt.fill"])
+        #expect(updates > waiting)
+        workspace.updatePanelTitle(panelId: other.id, title: "[ ! ] Action Required elsewhere")
+        #expect(icons() == ["bolt.fill"])
+    }
+
+    @Test func actionTitleOnlyAffectsCodexOnItsOwnPanel() throws {
+        let workspace = Workspace()
+        let panelId = try #require(workspace.focusedPanelId)
+        let other = try #require(
+            workspace.newTerminalSplit(from: panelId, orientation: .horizontal)
+        )
+        workspace.updatePanelTitle(panelId: panelId, title: "[ ! ] Action Required")
+        workspace.updateTerminalProgramStatus(
+            panelId: other.id, agent: .codex, sessionID: nil, state: .working
+        )
+        func icons() -> [String?] {
+            workspace.sidebarStatusEntriesInDisplayOrder().map(\.icon)
+        }
+        #expect(icons() == ["bolt.fill"])
+        workspace.updateTerminalProgramStatus(
+            panelId: panelId, agent: .codex, sessionID: nil, state: .working
+        )
+        #expect(icons() == ["bell.fill"])
+        workspace.updateTerminalProgramStatus(
+            panelId: panelId, agent: .codex, sessionID: nil, state: .clear
+        )
+        #expect(icons() == ["bolt.fill"])
+    }
+
     @Test func runningPaneKeepsWorkspaceRunningUntilItFinishes() throws {
         let workspace = Workspace()
         let runningPanelId = try #require(workspace.focusedPanelId)
