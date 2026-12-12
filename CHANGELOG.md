@@ -2,6 +2,13 @@
 
 All notable changes to cmux are documented here.
 
+## [0.64.41] - 2026-12-12
+
+### Fixed
+- Show “Needs input” in the sidebar when Codex asks a question while continuing to work.
+- Open local `file://` links and plain file paths with line references in Emacs at the requested line or the start of a range.
+- Let Antigravity handle its own tool approvals without interference from cmux hooks.
+
 ## [0.64.40] - 2026-12-04
 
 ### Added
