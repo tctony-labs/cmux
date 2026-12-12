@@ -251,14 +251,36 @@ extension Workspace {
         return entries
     }
 
+    // Codex keeps reporting OSC 7501 "working" during async questions. Its OSC 0
+    // title alternates between two action markers until the user answers.
+    static func codexRequiresAction(
+        statuses: [UUID: [TerminalProgram: TerminalProgramState]],
+        titles: [UUID: String]
+    ) -> Bool {
+        statuses.contains { panelId, programs in
+            guard programs.contains(where: { $0.key.agent == .codex && $0.value == .working }),
+                  let title = titles[panelId] else { return false }
+            let text = title.hasPrefix("● ") ? title.dropFirst(2) : title[...]
+            return ["[ ! ] Action Required", "[ . ] Action Required"].contains { marker in
+                text == marker || text.hasPrefix(marker + " | ")
+            }
+        }
+    }
+
     private func terminalProgramSidebarStatus(agent: TerminalProgramAgent) -> SidebarStatusEntry? {
         let programs = terminalProgramStatusesByPanelId.values.lazy.flatMap { $0 }
+        let needsAction = agent == .codex && Self.codexRequiresAction(
+            statuses: terminalProgramStatusesByPanelId, titles: panelTitles
+        )
+        let isWorking = programs.contains { $0.key.agent == agent && $0.value == .working }
         let value: String
         let icon: String
-        if programs.contains(where: { $0.key.agent == agent && $0.value == .working }) {
+        if isWorking && !needsAction {
             value = String(localized: "agent.generic.status.running", defaultValue: "Running")
             icon = "bolt.fill"
-        } else if programs.contains(where: { $0.key.agent == agent && $0.value == .blocked }) {
+        } else if needsAction || programs.contains(where: {
+            $0.key.agent == agent && $0.value == .blocked
+        }) {
             value = String(localized: "feed.status.needsInput", defaultValue: "Needs input")
             icon = "bell.fill"
         } else {

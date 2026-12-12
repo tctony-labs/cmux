@@ -21,13 +21,18 @@ private struct SidebarImmediateObservationState: Equatable {
     let latestSubmittedAt: Date?
 }
 
+private struct SidebarProgramObservationState: Equatable {
+    let statuses: [UUID: [Workspace.TerminalProgram: Workspace.TerminalProgramState]]
+    let codexRequiresAction: Bool
+}
+
 private struct SidebarObservationState: Equatable {
     let currentDirectory: String
     let extensionSidebarProjectRootPath: String?
     let panels: SidebarPanelObservationState
     let panelDirectories: [UUID: String]
     let statusEntries: [String: SidebarStatusEntry]
-    let terminalProgramStatuses: [UUID: [Workspace.TerminalProgram: Workspace.TerminalProgramState]]
+    let programs: SidebarProgramObservationState
     let metadataBlocks: [String: SidebarMetadataBlock]
     let logEntries: [SidebarLogEntry]
     let progress: SidebarProgressState?
@@ -81,8 +86,18 @@ extension Workspace {
             panelsPublisher.map(SidebarPanelObservationState.init),
             $panelDirectories
         )
+        let programs = $terminalProgramStatusesByPanelId.combineLatest($panelTitles)
+            .map { statuses, titles in
+                SidebarProgramObservationState(
+                    statuses: statuses,
+                    codexRequiresAction: Self.codexRequiresAction(
+                        statuses: statuses, titles: titles
+                    )
+                )
+            }
+            .removeDuplicates()
         let metadataFields = Publishers.CombineLatest4(
-            $statusEntries.combineLatest($terminalProgramStatusesByPanelId),
+            $statusEntries.combineLatest(programs),
             $metadataBlocks,
             $logEntries,
             $progress
@@ -118,7 +133,7 @@ extension Workspace {
                     panels: workspaceFields.2,
                     panelDirectories: workspaceFields.3,
                     statusEntries: metadataFields.0.0,
-                    terminalProgramStatuses: metadataFields.0.1,
+                    programs: metadataFields.0.1,
                     metadataBlocks: metadataFields.1,
                     logEntries: metadataFields.2,
                     progress: metadataFields.3,
