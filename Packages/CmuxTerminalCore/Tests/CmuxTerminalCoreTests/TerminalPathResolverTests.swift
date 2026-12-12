@@ -62,6 +62,11 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
         ("Sources/App.swift:23", 23, nil),
         ("Sources/App.swift:23:7", 23, 7),
         ("Sources/App.swift:25-29", 25, nil),
+        ("Sources/App.swift#L3", 3, nil),
+        ("Sources/App.swift#L3-L8", 3, nil),
+        ("Sources/App.swift#L3-8", 3, nil),
+        ("Sources/App.swift#L3C2-L8C5", 3, 2),
+        ("Sources/App.swift#L3:2", 3, 2),
     ])
     func resolvesFileLocationReferences(
         rawToken: String,
@@ -175,6 +180,33 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
 }
 
 @Suite struct TerminalOpenURLFilePathTests {
+    @Test func resolvesRelativePathWithLineFragment() throws {
+        let file = "/Users/dev/project/mobile/.gitignore"
+        let resolver = TerminalPathResolver(fileExists: existsIn([file]))
+        let reference = try #require(
+            resolver.resolveOpenURLFileReference(
+                "mobile/.gitignore#L3-L8",
+                cwd: "/Users/dev/project"
+            )
+        )
+        #expect(reference.path == file)
+        #expect(reference.lineNumber == 3)
+    }
+
+    @Test func prefersExistingLiteralPathWithLineFragment() throws {
+        let literal = "/tmp/example.md#L3"
+        let resolver = TerminalPathResolver(fileExists: existsIn([literal, "/tmp/example.md"]))
+        let reference = try #require(resolver.resolveOpenURLFileReference(literal, cwd: nil))
+        #expect(reference.path == literal)
+        #expect(reference.lineNumber == nil)
+    }
+
+    @Test(arguments: ["#L0", "#L8-L3", "#L3-", "#L3C0", "#section", "#42"])
+    func rejectsInvalidLineFragments(fragment: String) {
+        let resolver = TerminalPathResolver(fileExists: existsIn(["/tmp/example.md"]))
+        #expect(resolver.resolveOpenURLFileReference("example.md" + fragment, cwd: "/tmp") == nil)
+    }
+
     @Test func resolvesFileLineAndColumnReference() throws {
         let existingFile =
             "/Users/changtang/Develop/XiaoWei/workspace/src/xiaowei-next/worktrees/outpost/" +
@@ -349,6 +381,23 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
 }
 
 @Suite struct TerminalVisibleLineResolutionTests {
+    @Test(arguments: [28, 45])
+    func resolvesParenthesizedLineReference(column: Int) throws {
+        let file = "/Users/dev/project/mobile/.gitignore"
+        let resolver = TerminalPathResolver(fileExists: existsIn([file]))
+        let line = "mobile/.gitignore 第 3 行 (mobile/.gitignore#L3) 已明确忽略该文件"
+        let reference = try #require(
+            resolver.resolveVisibleLinesPath(
+                [line],
+                row: 0,
+                column: column,
+                cwd: "/Users/dev/project"
+            )
+        )
+        #expect(reference.path == file)
+        #expect(reference.lineNumber == 3)
+    }
+
     @Test func visibleLinesKeepsTrailingRowsOnly() {
         let text = "one\ntwo\nthree\nfour"
         #expect(text.visibleLines(rows: 2) == ["three", "four"])
