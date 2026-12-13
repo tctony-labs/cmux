@@ -381,6 +381,41 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
 }
 
 @Suite struct TerminalVisibleLineResolutionTests {
+    @Test(arguments: [
+        "articles/Context Spanning - arXiv 2609.33443.pdf",
+        "articles/Context Spanning (draft 2).pdf",
+    ])
+    func resolvesParenthesizedPathAcrossEveryCell(path: String) throws {
+        let cwd = "/Users/dev/project"
+        let file = "\(cwd)/\(path)"
+        let resolver = TerminalPathResolver(fileExists: existsIn([file, "\(cwd)/Spanning"]))
+        let line = "本地 PDF (\(path)) · arXiv"
+        let start = 10 // The two Chinese characters each occupy two terminal cells.
+
+        for column in start..<(start + path.count) {
+            let result = try #require(
+                resolver.resolveVisibleLinesPath([line], row: 0, column: column, cwd: cwd)
+            )
+            #expect(result.path == file)
+            #expect(result.rawToken == path)
+        }
+        for column in [start - 2, start - 1, start + path.count, start + path.count + 4] {
+            #expect(
+                resolver.resolveVisibleLinesPath([line], row: 0, column: column, cwd: cwd) == nil
+            )
+        }
+    }
+
+    @Test func selectsOnlyTheParenthesizedPathAtThePointer() {
+        let cwd = "/Users/dev/project"
+        let file = "\(cwd)/a b.pdf"
+        let resolver = TerminalPathResolver(fileExists: existsIn([file]))
+        let line = "(a b.pdf) (missing file.pdf) (a b.pdf"
+        #expect(resolver.resolveVisibleLinePath(line, column: 2, cwd: cwd)?.path == file)
+        #expect(resolver.resolveVisibleLinePath(line, column: 13, cwd: cwd) == nil)
+        #expect(resolver.resolveVisibleLinePath(line, column: 31, cwd: cwd) == nil)
+    }
+
     @Test(arguments: [28, 45])
     func resolvesParenthesizedLineReference(column: Int) throws {
         let file = "/Users/dev/project/mobile/.gitignore"
