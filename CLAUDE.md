@@ -290,9 +290,11 @@ Release 过程中不要在本地运行 `reload.sh`、`xcodebuild` 或 `build-cmu
 
 此 fork 的 `.github/workflows/` 只保留上述两个 tctony workflow。除非用户明确要求，不要恢复上游的 CI、nightly、Cloud VM、TestFlight、Homebrew 或其他 GitHub Actions workflow。
 
-GhosttyKit 由 `tctony-labs/ghostty` 的 `.github/workflows/ghosttykit-tctony.yml` 在 push 到 `cmux` 分支时构建并发布，固定为 macOS arm64、ReleaseFast。Release tag 为 `xcframework-<完整 Ghostty SHA>`，文件名为 `GhosttyKit-<完整 Ghostty SHA>.xcframework.tar.gz`。cmux 按 submodule SHA 下载，使用 `scripts/ghosttykit-checksums.txt` 中固定的 SHA256 校验；CI 缺少产物或校验失败时直接停止，不退回源码编译。CI 每次直接下载 Release 产物，不再保存 GhosttyKit Actions cache。Zig 工具链及其缓存仍保留，用于构建 App 附带的 Ghostty CLI helper。
+GhosttyKit 和 Ghostty CLI 由 `tctony-labs/ghostty` 的 `.github/workflows/ghosttykit-tctony.yml` 在 push 到 `cmux` 分支时构建并发布，固定为 macOS arm64、ReleaseFast。Release tag 为 `xcframework-<完整 Ghostty SHA>`。cmux 按 submodule SHA 下载，使用 `scripts/ghosttykit-checksums.txt` 中的第二列校验框架，第三列校验 CLI。CI 每次直接下载两份产物，缺少产物或校验失败时直接停止，不退回源码编译。cmux CI 无需安装或缓存 Zig，修改 Ghostty 源码时仍可在本地使用 Zig 构建。
 
-更新 Ghostty 时，先推送 Ghostty 的永久 `cmux` 分支并等待产物发布，再将 Release 中的 checksum entry 写入 cmux 校验清单，最后提交 submodule 指针和校验清单。首次部署也必须完成这一步，不能用占位校验值发布 cmux。构建参数固定在 Ghostty workflow；不使用额外的构建配置版本。cmux 正式发布由手动版本 tag push 或下文的定时任务触发，构建该 tag 的源码；保留 `develop` 上不传 `release_tag` 的手动 build，供完整打包调试使用，不创建 GitHub Release。
+更新 Ghostty 时，先推送 Ghostty 的永久 `cmux` 分支并等待两份产物发布，再核对 `build-info.txt` 中的 SHA 和两个 SHA256，将整行写入 cmux 校验清单，最后提交 submodule 指针和校验清单。首次部署也必须完成这一步，不能用占位校验值发布 cmux。构建参数固定在 Ghostty workflow；不使用额外的构建配置版本。详见 [Ghostty fork](docs/ghostty-fork.md#tctony-ghosttykit-and-cli-release-artifacts)。
+
+cmux 正式发布由手动版本 tag push 或下文的定时任务触发，构建该 tag 的源码；保留 `develop` 上不传 `release_tag` 的手动 build，供完整打包调试使用，不创建 GitHub Release。
 
 正式发布：推送 `vX.Y.Z` tag 自动触发 `release-tctony.yml`，它将该 tag 传给 `build-tctony.yml`。构建 checkout 必须使用 `refs/tags/<tag>`，不能用 `develop` HEAD 代替。构建记录实际 checkout 的 commit SHA，DerivedData cache 也按该源码 SHA 区分。
 

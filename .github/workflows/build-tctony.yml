@@ -32,7 +32,6 @@ jobs:
     timeout-minutes: 60
     env:
       CMUX_GHOSTTYKIT_REQUIRE_PREBUILT: 1
-      ZIG_REQUIRED: 0.15.2
 
     steps:
       - name: Validate build ref
@@ -93,7 +92,6 @@ jobs:
           )"
           echo "derived_prefix=derived-data-$PLATFORM_KEY-$XCODE_KEY" >> "$GITHUB_OUTPUT"
           echo "swiftpm_key=swiftpm-$PLATFORM_KEY-$XCODE_KEY-$SWIFTPM_KEY" >> "$GITHUB_OUTPUT"
-          echo "zig_key=zig-$PLATFORM_KEY-$ZIG_REQUIRED" >> "$GITHUB_OUTPUT"
 
       - name: Download verified GhosttyKit
         run: ./scripts/ensure-ghosttykit.sh
@@ -116,13 +114,6 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/cmux-tctony/ModuleCache.noindex"
           rm -rf "$RUNNER_TEMP/cmux-tctony/SDKStatCaches.noindex"
-
-      # The bundled Ghostty CLI helper still requires the Zig compiler.
-      - name: Cache Zig toolchain
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-        with:
-          path: ~/.cache/cmux/zig
-          key: ${{ steps.cache-metadata.outputs.zig_key }}
 
       - name: Validate organization signing configuration
         env:
@@ -182,8 +173,8 @@ jobs:
       - name: Test Release symbol archive
         run: python3 tests/test_release_symbols.py
 
-      - name: Install Zig
-        run: ./scripts/install-zig-ci.sh
+      - name: Test Ghostty CLI verification
+        run: python3 tests/test_ghostty_cli_prebuilt.py
 
       - name: Import organization signing certificate
         env:

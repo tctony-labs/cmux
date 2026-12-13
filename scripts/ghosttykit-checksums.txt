@@ -1,8 +1,9 @@
-# Pinned GhosttyKit.xcframework.tar.gz checksums keyed by ghostty submodule SHA.
+# Pinned GhosttyKit and macOS arm64 CLI checksums keyed by Ghostty submodule SHA.
 # tctony releases: xcframework-<sha>, asset: GhosttyKit-<sha>.xcframework.tar.gz.
 # Existing upstream entries below are historical; pin newly published tctony artifacts before release.
 # Update this file in a reviewed PR whenever the ghostty submodule SHA changes.
-# Format: <ghostty_sha> <sha256>
+# Format: <ghostty_sha> <framework_sha256> <cli_sha256>
+# Releases before the CLI was published have only the first two columns.
 7dd589824d4c9bda8265355718800cccaf7189a0 3915af4256850a0a7bee671c3ba0a47cbfee5dbfc6d71caf952acefdf2ee4207
 a50579bd5ddec81c6244b9b349d4bf781f667cec f7e9c0597468a263d6b75eaf815ccecd90c7933f3cf4ae58929569ff23b2666d
 c47010b80cd9ae6d1ab744c120f011a465521ea3 d6904870a3c920b2787b1c4b950cfdef232606bb9876964f5e8497081d5cb5df
@@ -49,3 +50,4 @@ d39ba5d849cb77b4a4290c44d68db03e366c5596 2a690c144c423d80e013c995dc7d47b8e098378
 ac1f42cd6552a20bdae4a14b01de16f8839f2c26 0151e5b2cd6528a923610c8cad4248cd1bab1fb6230851e2612f29bc62ed4a2f
 373a88b139880b7c8a17a18236e345bb020ff753 d53a4d9652d6064eaf856de61a8b0851ef4e43ca405f40c0eb8bb37ee48c9441
 4923c3e1e9f1eaeb99af236d97f15ee28bcd3655 e3dcab6de558342fdffce3606800afb52c27363f6d890ea1f74d3c954d2059ab
+7310e51cec183add2fb28a2ee8f70684c900120d 91f7135a0765e529bd04d3fe3967aee880314bf2e5e00e698de43b54b5e3b98c 3bc94ac176136ddae7893b5931fed5f3f3d44d981be60a5ffcbd9178c3ff3938

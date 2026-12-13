@@ -24,36 +24,7 @@ BUNDLE_ID="${CMUX_BUNDLE_ID:-com.tctony.cmux}"
 SIGNING_IDENTITY="${CMUX_SIGNING_IDENTITY:-Apple Development: chang tang (QLFYDXFVK8)}"
 DEVELOPMENT_TEAM="${CMUX_DEVELOPMENT_TEAM:-NSWMLDGCEZ}"
 REVEAL_IN_FINDER="${CMUX_REVEAL_IN_FINDER:-1}"
-ZIG_FORMULA="zig@0.15"
-ZIG_REQUIRED="0.15.2"
 TARGET_ARCH="arm64"
-
-ZIG_BIN="${CMUX_ZIG:-}"
-if [[ -z "$ZIG_BIN" ]]; then
-  if ! command -v brew >/dev/null 2>&1; then
-    echo "error: Homebrew is required when CMUX_ZIG is not set" >&2
-    exit 1
-  fi
-
-  if ! brew list --versions "$ZIG_FORMULA" >/dev/null 2>&1; then
-    echo "==> installing $ZIG_FORMULA"
-    brew install "$ZIG_FORMULA"
-  fi
-
-  ZIG_BIN="$(brew --prefix "$ZIG_FORMULA")/bin/zig"
-fi
-
-if [[ ! -x "$ZIG_BIN" ]]; then
-  echo "error: expected zig at $ZIG_BIN" >&2
-  exit 1
-fi
-
-ZIG_VERSION="$("$ZIG_BIN" version)"
-if [[ "$ZIG_VERSION" != "$ZIG_REQUIRED" ]]; then
-  echo "error: $ZIG_FORMULA is $ZIG_VERSION, expected $ZIG_REQUIRED" >&2
-  echo "try: brew update && brew reinstall $ZIG_FORMULA" >&2
-  exit 1
-fi
 
 if [[ ! -d "$CMUX_REPO" ]]; then
   echo "error: cmux repo not found: $CMUX_REPO" >&2
@@ -68,16 +39,12 @@ fi
 
 cd "$CMUX_REPO"
 
-export PATH="$PATH:$(dirname "$ZIG_BIN")"
-export CMUX_ZIG="$ZIG_BIN"
-
 echo "==> Initializing submodules..."
 git submodule update --init --recursive
 
 echo "==> Ensuring ghosttykit..."
 "$CMUX_REPO/scripts/ensure-ghosttykit.sh"
 
-echo "==> using zig: $("$CMUX_ZIG" version) ($CMUX_ZIG)"
 echo "==> bundle id: $BUNDLE_ID"
 echo "==> signing: $SIGNING_IDENTITY (team $DEVELOPMENT_TEAM)"
 echo "==> architecture: $TARGET_ARCH"

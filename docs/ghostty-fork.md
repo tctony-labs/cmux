@@ -7,29 +7,30 @@ When we change the fork, update this document and the parent submodule SHA.
 
 1) Make changes in `ghostty/`.
 2) Commit and push to the permanent `cmux` branch of `tctony-labs/ghostty`.
-3) Wait for the GhosttyKit release and pin its SHA256 in `scripts/ghosttykit-checksums.txt`.
+3) Wait for both Ghostty artifacts to be published. Verify their SHA256 digests and copy the three-column entry from `build-info.txt` into `scripts/ghosttykit-checksums.txt`.
    Update this file with the new change summary + conflict notes.
-4) In the parent repo: `git add ghostty` and commit the submodule SHA.
+4) In the parent repo, commit the submodule pointer and checksum manifest together.
 5) Push the parent change to `develop`, then create and push the release tag.
 6) The tag push automatically triggers `release-tctony.yml`; wait for it to build the tag and publish the release.
    For packaging diagnostics, dispatch `build-tctony.yml` on `develop` without `release_tag`; it uploads an Actions artifact only.
 
-## tctony GhosttyKit release artifacts
+## tctony GhosttyKit and CLI release artifacts
 
-The Ghostty fork's `ghosttykit-tctony.yml` publishes a macOS arm64 ReleaseFast framework on pushes to
-its permanent `cmux` branch. Toolchain versions are fixed in the workflow. Releases use
-`xcframework-<full-source-sha>` and contain `GhosttyKit-<full-source-sha>.xcframework.tar.gz`, its
-SHA256 file, and `build-info.txt`. Published releases are skipped on reruns; incomplete drafts can be retried.
+On pushes to the permanent `cmux` branch, `ghosttykit-tctony.yml` builds two macOS arm64 ReleaseFast artifacts for the same Ghostty commit. Preserve the `cli-helper` build step and its `cmux/crash` setting when merging upstream changes. The workflow checks the CLI architecture and runs `+version` before publishing.
 
-cmux downloads the artifact matching its submodule SHA and verifies the checksum pinned in
-`scripts/ghosttykit-checksums.txt`, then validates archive paths before extraction. CI requires a verified
-prebuilt artifact and never falls back to a source build. CI downloads the Release asset on each run without
-a GhosttyKit Actions cache. Zig installation and its toolchain cache remain necessary for the bundled
-Ghostty CLI helper, which Xcode still builds from source. SwiftPM and DerivedData caches are retained.
-Local source development can still build the framework natively.
+Each `xcframework-<full-source-sha>` release includes both files, their individual `.sha256` files and `build-info.txt`. Published releases are skipped on reruns. Incomplete drafts can be retried.
 
-Before enabling this path for a cmux release, push the Ghostty workflow, wait for its first published artifact,
-and update the submodule pointer and checksum together. No checksum can be pinned before that artifact exists.
+| Artifact | Release filename | Checksum column |
+| --- | --- | --- |
+| Framework | `GhosttyKit-<sha>.xcframework.tar.gz` | 2 |
+| CLI | `ghostty-cli-<sha>-macos-arm64` | 3 |
+
+The first column of `scripts/ghosttykit-checksums.txt` is the full Ghostty commit SHA. Older entries with only two columns predate CLI distribution. Update both digests and the submodule pointer together.
+
+cmux validates the framework archive before extraction. The Xcode build phase calls `scripts/build-ghostty-cli-helper.sh` to verify the CLI checksum and architecture, cache the binary alongside the framework under `~/.cache/cmux/ghosttykit/<sha>/`, and install a separate executable copy at `Contents/Resources/bin/ghostty`. Cache hits recheck the CLI digest. A missing pin or failed download for a clean arm64 checkout stops the CLI installation.
+
+CI requires verified prebuilt artifacts. The cmux workflow downloads them on each fresh runner and no longer installs Zig. For local Ghostty development, a modified submodule or `CMUX_GHOSTTYKIT_NO_PREBUILT=1` selects the CLI source build. Use Zig 0.15.2 for that path.
+
 The optional manual workflow input accepts a full source SHA. GitHub requires the workflow to be registered
 on the default branch before manual dispatch is available; push-triggered builds on `cmux` do not need this.
 
@@ -37,7 +38,9 @@ Existing `manaflow-ai/ghostty` release and checksum references below are histori
 
 ## Current fork changes
 
-Current cmux pinned fork head: `4923c3e1e` on the permanent `cmux` branch.
+Current cmux pinned fork head: `7310e51ce` on the permanent `cmux` branch. This commit adds the arm64 CLI to the GhosttyKit release.
+
+The previous head `4923c3e1e` added Antigravity program status.
 Preserve the `OSC 7501` parser and `GHOSTTY_ACTION_PROGRAM_STATUS` when merging upstream terminal changes. The action reports Codex, Claude Code, and Antigravity CLI status on the emitting surface, including when the TUI uses a daemon. Ghostty answers the capability query on the PTY when the embedder accepts the query action. The action callback receives the app, state, and OSC payload for session identifiers and notification text.
 
 The earlier head `ac1f42cd6` introduced OSC 7501 for Codex. The head `41646f195` adds the arm64 GhosttyKit release workflow and disables inherited workflow push triggers. Preserve `.github/workflows/ghosttykit-tctony.yml` when merging upstream workflow changes.

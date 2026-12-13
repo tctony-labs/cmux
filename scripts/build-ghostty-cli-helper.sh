@@ -186,6 +186,45 @@ if [[ -n "$TARGET_TRIPLE" ]]; then
   esac
 fi
 
+install_prebuilt_cli() {
+  local sha asset checksums expected cache_dir cached url download
+  sha="$(git -C "$GHOSTTY_DIR" rev-parse HEAD)"
+  asset="ghostty-cli-$sha-macos-arm64"
+  checksums="${CMUX_GHOSTTYKIT_CHECKSUMS_FILE:-$SCRIPT_DIR/ghosttykit-checksums.txt}"
+  expected="$(awk -v sha="$sha" '$1 == sha {print $3}' "$checksums")"
+  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "error: missing or invalid Ghostty CLI checksum for $sha in $checksums" >&2
+    exit 1
+  fi
+
+  cache_dir="${CMUX_GHOSTTYKIT_CACHE_DIR:-$HOME/.cache/cmux/ghosttykit}/$sha"
+  cached="$cache_dir/$asset"
+  if [[ -f "$cached" && "$(shasum -a 256 "$cached" | awk '{print $1}')" == "$expected" ]]; then
+    echo "Reusing verified Ghostty CLI for $sha"
+  else
+    mkdir -p "$cache_dir"
+    download="$(mktemp "$cache_dir/.cli.XXXXXX")"
+    trap 'rm -f "$download"' EXIT
+    url="https://github.com/tctony-labs/ghostty/releases/download/xcframework-$sha/$asset"
+    echo "Downloading $asset"
+    curl --fail --show-error --location --retry 3 --retry-delay 2 --retry-all-errors \
+      --connect-timeout 10 --max-time 300 -o "$download" "$url"
+    if [[ "$(shasum -a 256 "$download" | awk '{print $1}')" != "$expected" ]]; then
+      echo "error: $asset checksum mismatch" >&2
+      exit 1
+    fi
+    if [[ "$(lipo -archs "$download")" != arm64 ]]; then
+      echo "error: expected a macOS arm64 executable for $asset" >&2
+      exit 1
+    fi
+    mv "$download" "$cached"
+    trap - EXIT
+  fi
+
+  mkdir -p "$(dirname "$OUTPUT_PATH")"
+  install -m 755 "$cached" "$OUTPUT_PATH"
+}
+
 write_macho_stub() {
   local output="$1"
   local clang_target="$2"
@@ -204,9 +243,28 @@ EOF
   xcrun clang -target "$clang_target" -mmacosx-version-min=14.0 "$source" -o "$output"
 }
 
-# Allow CI to skip the Zig helper build where only a valid app bundle shape is
-# required. The stub is a Mach-O binary so architecture validation still checks
-# the bundle layout and slices instead of accepting a shell script placeholder.
+if [[ ! -f "$GHOSTTY_DIR/build.zig" ]]; then
+  echo "error: Ghostty submodule is missing at $GHOSTTY_DIR" >&2
+  exit 1
+fi
+
+# The published binary matches only unmodified arm64 sources.
+target_arch="$(target_arch_for_triple "$TARGET_TRIPLE")"
+if [[ "$UNIVERSAL" == false && "${target_arch:-$(detected_host_arch)}" == arm64 \
+      && "${CMUX_GHOSTTYKIT_NO_PREBUILT:-0}" != 1 && "${CMUX_SKIP_ZIG_BUILD:-0}" != 1 ]]; then
+  changes="$(git -C "$GHOSTTY_DIR" status --porcelain --untracked-files=normal)"
+  if [[ -z "$changes" ]]; then
+    install_prebuilt_cli
+    exit 0
+  fi
+fi
+
+if [[ "${CMUX_GHOSTTYKIT_REQUIRE_PREBUILT:-0}" == 1 ]]; then
+  echo "error: verified Ghostty CLI required for a clean arm64 checkout" >&2
+  exit 1
+fi
+
+# Explicit test builds can still use a Mach-O stub for bundle layout checks.
 if [[ "${CMUX_SKIP_ZIG_BUILD:-}" == "1" ]]; then
   echo "Skipping zig CLI helper build (CMUX_SKIP_ZIG_BUILD=1)"
   mkdir -p "$(dirname "$OUTPUT_PATH")"
@@ -225,11 +283,6 @@ if [[ "${CMUX_SKIP_ZIG_BUILD:-}" == "1" ]]; then
   fi
   chmod +x "$OUTPUT_PATH"
   exit 0
-fi
-
-if [[ ! -f "$GHOSTTY_DIR/build.zig" ]]; then
-  echo "error: Ghostty submodule is missing at $GHOSTTY_DIR" >&2
-  exit 1
 fi
 
 build_helper() {
