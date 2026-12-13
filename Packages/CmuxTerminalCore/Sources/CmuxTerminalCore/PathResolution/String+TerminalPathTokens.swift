@@ -242,8 +242,7 @@ extension String {
     }
 
     /// Path-token candidates around a column of a visible terminal line: the
-    /// raw whitespace-delimited segment first, then the shell-escape-aware
-    /// token.
+    /// raw segment first, then a parenthesized path, then the shell token.
     func pathTokenCandidates(containingColumn column: Int) -> [String] {
         guard let characterColumn = characterIndex(containingTerminalColumn: column) else { return [] }
         var candidates: [String] = []
@@ -256,6 +255,7 @@ extension String {
         }
 
         append(rawPathSegment(containingColumn: characterColumn))
+        append(parenthesizedPath(containingColumn: characterColumn))
         append(shellEscapedToken(containingColumn: characterColumn))
 
         return candidates
@@ -338,6 +338,26 @@ extension String {
 
         let candidate = String(characters[start...end]).trimmingCharacters(in: .whitespacesAndNewlines)
         return candidate.isEmpty ? nil : candidate
+    }
+
+    /// Keep nested parentheses in filenames such as "report (draft).pdf".
+    private func parenthesizedPath(containingColumn column: Int) -> String? {
+        guard contains("(") else { return nil }
+
+        var depth = 0
+        var start = 0
+        for (index, character) in enumerated() {
+            if character == "(" {
+                if depth == 0 { start = index + 1 }
+                depth += 1
+            } else if character == ")", depth > 0 {
+                depth -= 1
+                if depth == 0, start <= column, column < index {
+                    return String(dropFirst(start).prefix(index - start))
+                }
+            }
+        }
+        return nil
     }
 
     private func shellEscapedToken(containingColumn column: Int) -> String? {

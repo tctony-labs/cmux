@@ -103,9 +103,8 @@ public struct TerminalPathResolver: Sendable {
 
     /// Resolves the path token under a column of a visible terminal line.
     ///
-    /// Tries the raw whitespace-delimited segment around the column first,
-    /// then the shell-escape-aware token, and resolves each through
-    /// ``resolveQuicklookPath(_:cwd:)``.
+    /// After git diff headers, tries the raw segment, a parenthesized path,
+    /// then the shell token through ``resolveQuicklookFileReference(_:cwd:)``.
     ///
     /// - Parameters:
     ///   - line: The visible line text.
