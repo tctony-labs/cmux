@@ -233,6 +233,7 @@ final class MarkdownFileLinkNavigationTests {
         let frame = NSRect(x: 0, y: 0, width: 720, height: 360)
         let webView = WKWebView(frame: frame, configuration: WKWebViewConfiguration())
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = webView
         window.orderFrontRegardless()
         defer {
@@ -251,24 +252,25 @@ final class MarkdownFileLinkNavigationTests {
         let filler = Array(repeating: "Paragraph with enough content to require scrolling.\n", count: 80)
             .joined(separator: "\n")
         let markdown = "# Start\n\n\(filler)\n\n## 详细信息\n\nTarget section.\n\n\(filler)"
-        let data = try JSONSerialization.data(withJSONObject: [markdown])
-        let literal = try #require(String(data: data, encoding: .utf8))
-        _ = try await webView.evaluateJavaScript("window.__cmuxRenderMarkdown(\(literal)[0]);")
+        let result = try await webView.callAsyncJavaScript(
+            """
+            document.documentElement.style.scrollBehavior = 'auto';
+            window.__cmuxRenderMarkdown(markdown);
+            const scrolled = window.__cmuxScrollToAnchor('详细信息');
 
-        let result = try await webView.evaluateJavaScript(
-            """
-            (function() {
-              document.documentElement.style.scrollBehavior = 'auto';
-              window.scrollTo(0, 0);
-              var scrolled = window.__cmuxScrollToAnchor('详细信息');
-              var heading = document.getElementById('详细信息');
-              return {
-                scrolled: scrolled,
-                headingTop: heading.getBoundingClientRect().top,
-                scrollY: window.scrollY
-              };
-            })();
-            """
+            // Scroll restoration runs across two animation frames after rendering.
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+            const heading = document.getElementById('详细信息');
+            return {
+              scrolled: scrolled,
+              headingTop: heading.getBoundingClientRect().top,
+              scrollY: window.scrollY
+            };
+            """,
+            arguments: ["markdown": markdown],
+            in: nil,
+            contentWorld: .page
         )
         let snapshot = try #require(result as? [String: Any])
         #expect(snapshot["scrolled"] as? Bool == true)

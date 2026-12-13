@@ -201,7 +201,38 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
         #expect(reference.lineNumber == nil)
     }
 
-    @Test(arguments: ["#L0", "#L8-L3", "#L3-", "#L3C0", "#section", "#42"])
+    @Test(arguments: [
+        "server/docs/deployment.md#升级与回滚",
+        "server/docs/deployment.md#section",
+        "server/docs/deployment.md#%E5%8D%87%E7%BA%A7",
+        "(server/docs/deployment.md#升级与回滚)。",
+    ])
+    func resolvesMarkdownHeadingBeforeBrowserRouting(token: String) throws {
+        let file = "/Users/dev/project/server/docs/deployment.md"
+        let resolver = TerminalPathResolver(fileExists: existsIn([file]))
+        let reference = try #require(
+            resolver.resolveOpenURLFileReference(token, cwd: "/Users/dev/project")
+        )
+        #expect(reference.path == file)
+        #expect(reference.lineNumber == nil)
+        #expect(reference.columnNumber == nil)
+    }
+
+    @Test func preservesLiteralMarkdownFilenameWithHash() throws {
+        let literal = "/tmp/example.md#升级与回滚"
+        let resolver = TerminalPathResolver(fileExists: existsIn([literal, "/tmp/example.md"]))
+        let reference = try #require(resolver.resolveOpenURLFileReference(literal, cwd: nil))
+        #expect(reference.path == literal)
+    }
+
+    @Test func leavesNonMarkdownAndWebFragmentsAlone() {
+        let resolver = TerminalPathResolver(fileExists: existsIn(["/tmp/a.txt", "/tmp/a.md"]))
+        #expect(resolver.resolveOpenURLFilePath("a.txt#section", cwd: "/tmp") == nil)
+        #expect(resolver.resolveOpenURLFilePath("https://host/a.md#升级", cwd: "/tmp") == nil)
+        #expect(resolver.resolveOpenURLFilePath("missing.md#升级", cwd: "/tmp") == nil)
+    }
+
+    @Test(arguments: ["#L0", "#L8-L3", "#L3-", "#L3C0", "#42"])
     func rejectsInvalidLineFragments(fragment: String) {
         let resolver = TerminalPathResolver(fileExists: existsIn(["/tmp/example.md"]))
         #expect(resolver.resolveOpenURLFileReference("example.md" + fragment, cwd: "/tmp") == nil)
@@ -381,6 +412,20 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
 }
 
 @Suite struct TerminalVisibleLineResolutionTests {
+    @Test func resolvesMarkdownHeadingAcrossPathAndWideCells() throws {
+        let file = "/Users/dev/project/server/docs/deployment.md"
+        let resolver = TerminalPathResolver(fileExists: existsIn([file]))
+        let line = "在「升级与回滚」 (server/docs/deployment.md#升级与回滚)。"
+        // The prefix occupies 18 cells, the path and hash 26, and the heading 10.
+        for column in 18..<54 {
+            let result = try #require(
+                resolver.resolveVisibleLinePath(line, column: column, cwd: "/Users/dev/project")
+            )
+            #expect(result.path == file)
+            #expect(result.lineNumber == nil)
+        }
+    }
+
     @Test(arguments: [
         "articles/Context Spanning - arXiv 2609.33443.pdf",
         "articles/Context Spanning (draft 2).pdf",
