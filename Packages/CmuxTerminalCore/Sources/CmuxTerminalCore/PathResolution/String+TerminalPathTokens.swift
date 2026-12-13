@@ -199,8 +199,8 @@ extension String {
         return (pathToken, lineNumber, nil)
     }
 
-    /// Plain paths require the L prefix so names such as `report#42` stay literal.
-    func terminalLineFragment() -> (pathToken: String, lineNumber: Int, columnNumber: Int?)? {
+    /// Interpret a fragment only after the literal filename has been tried.
+    func terminalFileFragment() -> TerminalPathResolver.FileReference? {
         guard let hash = lastIndex(of: "#") else { return nil }
         var path = self[..<hash]
         var fragment = self[index(after: hash)...]
@@ -208,11 +208,25 @@ extension String {
             path = path.dropFirst()
             fragment = fragment.dropLast()
         }
-        guard !path.isEmpty, fragment.first == "L" || fragment.first == "l",
-              let location = String(fragment).terminalFileURLFragmentLocation() else {
+        guard !path.isEmpty, !fragment.isEmpty else { return nil }
+
+        let pathToken = String(path)
+        let rawFragment = String(fragment)
+        if fragment.first == "L" || fragment.first == "l",
+           let location = rawFragment.terminalFileURLFragmentLocation() {
+            return (pathToken, location.lineNumber, location.columnNumber, nil)
+        }
+
+        // Keep numeric suffixes and malformed line references literal.
+        let ext = (pathToken as NSString).pathExtension.lowercased()
+        guard ["md", "markdown", "mkd", "mdx"].contains(ext),
+              let anchor = rawFragment.removingPercentEncoding,
+              anchor.wholeMatch(of: #/[\p{L}\p{M}\p{N}\p{S}_-]+/#) != nil,
+              !anchor.allSatisfy(\.isNumber),
+              anchor.prefixMatch(of: #/[Ll][0-9]/#) == nil else {
             return nil
         }
-        return (String(path), location.lineNumber, location.columnNumber)
+        return (pathToken, nil, nil, anchor)
     }
 
     /// Parses a file-URL fragment such as `L64`, `L64-L72`, `L64C5`, `L64:5`,

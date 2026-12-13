@@ -13,11 +13,15 @@ enum CommandClickFileOpenRouter {
     static func openInCmux(
         workspace: Workspace,
         sourcePanelId: UUID,
-        filePath: String
+        filePath: String,
+        markdownAnchor: String? = nil
     ) -> Bool {
         let store = FileRouteSettingsStore(defaults: .standard)
         if store.shouldRouteMarkdown(path: filePath),
-           workspace.openOrFocusMarkdownSplit(from: sourcePanelId, filePath: filePath) != nil {
+           let panel = workspace.openOrFocusMarkdownSplit(from: sourcePanelId, filePath: filePath) {
+            if let markdownAnchor {
+                panel.scrollToAnchor(markdownAnchor)
+            }
             return true
         }
 
@@ -65,6 +69,7 @@ enum CommandClickFileOpenRouter {
         preferredWorkspaceId: UUID,
         surfaceId: UUID,
         filePath: String,
+        markdownAnchor: String?,
         fallback: (@MainActor @Sendable () -> Void)? = nil
     ) {
         DispatchQueue.main.async {
@@ -83,7 +88,8 @@ enum CommandClickFileOpenRouter {
             if openInCmux(
                 workspace: resolvedWorkspace,
                 sourcePanelId: surfaceId,
-                filePath: filePath
+                filePath: filePath,
+                markdownAnchor: markdownAnchor
             ) {
                 return
             }

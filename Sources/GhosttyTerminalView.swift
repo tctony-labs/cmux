@@ -3534,7 +3534,8 @@ class GhosttyApp {
                         workspace: workspace,
                         preferredWorkspaceId: workspace.id,
                         surfaceId: termSurface.id,
-                        filePath: resolvedPath
+                        filePath: resolvedPath,
+                        markdownAnchor: reference.markdownAnchor
                     ) {
                         NSWorkspace.shared.open(fileURL)
                     }
@@ -3563,9 +3564,8 @@ class GhosttyApp {
             }
             #endif
             // Route local file URLs into cmux when the file-routing toggle is on.
-            // URL fragments/queries are stripped (the panel only needs the file
-            // path), so links emitted by tools like Claude Code (`foo.md#L42`)
-            // still route into the viewer. Anything else (toggle off, hosted
+            // Keep the fragment separate from the path for source locations
+            // and Markdown headings. Anything else (toggle off, hosted
             // file URL, remote workspace, unreadable file, split creation
             // failure) falls through to the existing NSWorkspace path below so
             // URL semantics are preserved.
@@ -3603,7 +3603,8 @@ class GhosttyApp {
                         workspace: workspace,
                         preferredWorkspaceId: workspace.id,
                         surfaceId: termSurface.id,
-                        filePath: fileURL.path
+                        filePath: fileURL.path,
+                        markdownAnchor: fileURL.fragment(percentEncoded: false)
                     ) {
                         NSWorkspace.shared.open(fileURL)
                     }
@@ -3886,6 +3887,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         let path: String
         let lineNumber: Int?
         let columnNumber: Int?
+        let markdownAnchor: String?
         let source: WordPathResolutionSource
         let rawToken: String
     }
@@ -3894,6 +3896,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         path: String,
         lineNumber: Int?,
         columnNumber: Int?,
+        markdownAnchor: String?,
         source: WordPathResolutionSource,
         rawToken: String
     ) -> WordPathResolution {
@@ -3901,6 +3904,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
             path: path,
             lineNumber: lineNumber,
             columnNumber: columnNumber,
+            markdownAnchor: markdownAnchor,
             source: source,
             rawToken: rawToken
         )
@@ -6635,6 +6639,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
                             path: reference.path,
                             lineNumber: reference.lineNumber,
                             columnNumber: reference.columnNumber,
+                            markdownAnchor: reference.markdownAnchor,
                             source: .quicklook,
                             rawToken: resolvedQuicklookWord
                         )
@@ -6887,6 +6892,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
             path: resolution.path,
             lineNumber: resolution.lineNumber,
             columnNumber: resolution.columnNumber,
+            markdownAnchor: resolution.markdownAnchor,
             source: .snapshot,
             rawToken: resolution.rawToken
         )
@@ -7033,7 +7039,8 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
            CommandClickFileOpenRouter.openInCmux(
                workspace: workspace,
                sourcePanelId: termSurface.id,
-               filePath: resolution.path
+               filePath: resolution.path,
+               markdownAnchor: resolution.markdownAnchor
            ) {
             return resolution
         }

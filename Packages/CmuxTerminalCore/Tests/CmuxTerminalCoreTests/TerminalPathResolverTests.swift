@@ -202,12 +202,12 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
     }
 
     @Test(arguments: [
-        "server/docs/deployment.md#升级与回滚",
-        "server/docs/deployment.md#section",
-        "server/docs/deployment.md#%E5%8D%87%E7%BA%A7",
-        "(server/docs/deployment.md#升级与回滚)。",
+        ("server/docs/deployment.md#升级与回滚", "升级与回滚"),
+        ("server/docs/deployment.md#section", "section"),
+        ("server/docs/deployment.md#%E5%8D%87%E7%BA%A7", "升级"),
+        ("(server/docs/deployment.md#升级与回滚)。", "升级与回滚"),
     ])
-    func resolvesMarkdownHeadingBeforeBrowserRouting(token: String) throws {
+    func resolvesMarkdownHeadingBeforeBrowserRouting(token: String, anchor: String) throws {
         let file = "/Users/dev/project/server/docs/deployment.md"
         let resolver = TerminalPathResolver(fileExists: existsIn([file]))
         let reference = try #require(
@@ -216,6 +216,7 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
         #expect(reference.path == file)
         #expect(reference.lineNumber == nil)
         #expect(reference.columnNumber == nil)
+        #expect(reference.markdownAnchor == anchor)
     }
 
     @Test func preservesLiteralMarkdownFilenameWithHash() throws {
@@ -223,6 +224,7 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
         let resolver = TerminalPathResolver(fileExists: existsIn([literal, "/tmp/example.md"]))
         let reference = try #require(resolver.resolveOpenURLFileReference(literal, cwd: nil))
         #expect(reference.path == literal)
+        #expect(reference.markdownAnchor == nil)
     }
 
     @Test func leavesNonMarkdownAndWebFragmentsAlone() {
@@ -423,6 +425,7 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
             )
             #expect(result.path == file)
             #expect(result.lineNumber == nil)
+            #expect(result.markdownAnchor == "升级与回滚")
         }
     }
 

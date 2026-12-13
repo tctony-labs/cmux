@@ -15,6 +15,21 @@ public import Foundation
 /// file system; tests inject a fake probe. This mirrors
 /// ``TerminalLinkRouter``'s injected `BrowserHostNormalizing` seam.
 public struct TerminalPathResolver: Sendable {
+    public typealias FileReference = (
+        path: String,
+        lineNumber: Int?,
+        columnNumber: Int?,
+        markdownAnchor: String?
+    )
+
+    public typealias VisiblePath = (
+        rawToken: String,
+        path: String,
+        lineNumber: Int?,
+        columnNumber: Int?,
+        markdownAnchor: String?
+    )
+
     private let fileExists: @Sendable (String) -> Bool
 
     /// Creates a resolver that probes candidate paths through `fileExists`.
@@ -46,7 +61,8 @@ public struct TerminalPathResolver: Sendable {
     /// location.
     ///
     /// Recognizes `:line`, `:line:column`, and `:start-end` suffixes. If the
-    /// literal path is missing, also try line fragments such as `#L3-L8`.
+    /// literal path is missing, also try line fragments such as `#L3-L8`
+    /// and Markdown heading anchors such as `#getting-started`.
     /// Returns the start of a range.
     ///
     /// - Parameters:
@@ -56,29 +72,30 @@ public struct TerminalPathResolver: Sendable {
     public func resolveQuicklookFileReference(
         _ rawText: String,
         cwd: String?
-    ) -> (path: String, lineNumber: Int?, columnNumber: Int?)? {
+    ) -> FileReference? {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         var seenPaths: Set<String> = []
         for token in trimmed.pathResolutionCandidates() {
-            var references: [(pathToken: String, lineNumber: Int?, columnNumber: Int?)] = []
+            var references: [FileReference] = []
             if let locationReference = token.terminalFileLocationReference() {
                 references.append(
                     (
                         locationReference.pathToken,
                         locationReference.lineNumber,
-                        locationReference.columnNumber
+                        locationReference.columnNumber,
+                        nil
                     )
                 )
             }
-            references.append((token, nil, nil))
-            if let fragment = token.terminalLineFragment() {
-                references.append((fragment.pathToken, fragment.lineNumber, fragment.columnNumber))
+            references.append((token, nil, nil, nil))
+            if let fragment = token.terminalFileFragment() {
+                references.append(fragment)
             }
 
             for reference in references {
-                let normalizedToken = reference.pathToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                let normalizedToken = reference.path.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !normalizedToken.isEmpty else { continue }
 
                 let expandedToken = (normalizedToken as NSString).expandingTildeInPath
@@ -93,7 +110,12 @@ public struct TerminalPathResolver: Sendable {
                 let standardizedPath = (candidatePath as NSString).standardizingPath
                 guard seenPaths.insert(standardizedPath).inserted else { continue }
                 if fileExists(standardizedPath) {
-                    return (standardizedPath, reference.lineNumber, reference.columnNumber)
+                    return (
+                        standardizedPath,
+                        reference.lineNumber,
+                        reference.columnNumber,
+                        reference.markdownAnchor
+                    )
                 }
             }
         }
@@ -115,18 +137,28 @@ public struct TerminalPathResolver: Sendable {
         _ line: String,
         column: Int,
         cwd: String
-    ) -> (rawToken: String, path: String, lineNumber: Int?, columnNumber: Int?)? {
+    ) -> VisiblePath? {
         if let rawToken = line.gitDiffPathToken(containingColumn: column),
            let reference = resolveQuicklookFileReference(rawToken, cwd: cwd) {
-            return (rawToken, reference.path, reference.lineNumber, reference.columnNumber)
+            return visiblePath(rawToken, reference)
         }
 
         for rawToken in line.pathTokenCandidates(containingColumn: column) {
             if let reference = resolveQuicklookFileReference(rawToken, cwd: cwd) {
-                return (rawToken, reference.path, reference.lineNumber, reference.columnNumber)
+                return visiblePath(rawToken, reference)
             }
         }
         return nil
+    }
+
+    private func visiblePath(_ rawToken: String, _ reference: FileReference) -> VisiblePath {
+        (
+            rawToken,
+            reference.path,
+            reference.lineNumber,
+            reference.columnNumber,
+            reference.markdownAnchor
+        )
     }
 
     /// Resolves a path under a visible terminal cell, including a path split
@@ -149,7 +181,7 @@ public struct TerminalPathResolver: Sendable {
         row: Int,
         column: Int,
         cwd: String
-    ) -> (rawToken: String, path: String, lineNumber: Int?, columnNumber: Int?)? {
+    ) -> VisiblePath? {
         guard lines.indices.contains(row) else { return nil }
 
         let line = lines[row]
@@ -191,14 +223,14 @@ public struct TerminalPathResolver: Sendable {
         leftTokens: [String],
         rightTokens: [String],
         cwd: String
-    ) -> (rawToken: String, path: String, lineNumber: Int?, columnNumber: Int?)? {
+    ) -> VisiblePath? {
         for leftToken in leftTokens {
             for rightToken in rightTokens {
                 let rawToken = leftToken + rightToken
                 guard let reference = resolveQuicklookFileReference(rawToken, cwd: cwd) else {
                     continue
                 }
-                return (rawToken, reference.path, reference.lineNumber, reference.columnNumber)
+                return visiblePath(rawToken, reference)
             }
         }
         return nil
@@ -226,7 +258,7 @@ public struct TerminalPathResolver: Sendable {
     public func resolveOpenURLFileReference(
         _ rawText: String,
         cwd: String?
-    ) -> (path: String, lineNumber: Int?, columnNumber: Int?)? {
+    ) -> FileReference? {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         guard URL(string: trimmed)?.scheme == nil else { return nil }

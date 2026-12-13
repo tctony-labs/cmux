@@ -1222,6 +1222,8 @@ html { scroll-behavior: smooth; }
   }
 
   function captureMarkdownScrollState() {
+    // Restoring the empty shell's scroll position would undo the initial heading jump.
+    if (!contentEl.hasChildNodes()) { return null; }
     var y = markdownScrollY();
     var maxY = markdownMaxScrollY();
     return {
