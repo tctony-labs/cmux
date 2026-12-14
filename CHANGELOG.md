@@ -2,6 +2,15 @@
 
 All notable changes to cmux are documented here.
 
+## [0.64.42] - 2026-12-14
+
+### Fixed
+- Jump to the linked heading when Command-clicking a local Markdown link in the terminal.
+- Open paths containing spaces when Command-clicking them inside parentheses in the terminal.
+
+### Changed
+- Download and cache a verified arm64 Ghostty CLI alongside GhosttyKit during builds.
+
 ## [0.64.41] - 2026-12-12
 
 ### Fixed
