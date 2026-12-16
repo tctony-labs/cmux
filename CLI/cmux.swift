@@ -3323,10 +3323,19 @@ struct CMUXCLI {
         if command == "setup-hooks" || command == "uninstall-hooks" { try runSetupHooks(uninstall: command == "uninstall-hooks"); return } // Backwards compatibility for old hook setup docs/scripts.
         if (command == "codex-hook" || command == "feed-hook"), processEnv["CMUX_SURFACE_ID"]?.isEmpty != false, processEnv["CMUX_WORKSPACE_ID"]?.isEmpty != false,
            !commandArgs.contains(where: { $0 == "--workspace" || $0 == "--surface" || $0.hasPrefix("--workspace=") || $0.hasPrefix("--surface=") }) { print("{}"); return } // Backwards compatibility for old installed hooks outside cmux terminals.
+        if command == "hooks", try runHooksNoSocketCommand(commandArgs: commandArgs) {
+            return
+        }
+        let isAgentHook = ["claude-hook", "codex-hook", "feed-hook", "hooks"].contains(command)
+        if isAgentHook, isACPManagedHook() {
+            cliTelemetry.breadcrumb("agentHook.acp.ignored")
+#if DEBUG
+            agentHookDebugLog("agentHook.acp.ignored", socketPath: resolvedSocketPath)
+#endif
+            print("{}")
+            return
+        }
         if command == "hooks" {
-            if try runHooksNoSocketCommand(commandArgs: commandArgs) {
-                return
-            }
             if Self.hooksCommandNeedsCmuxTarget(commandArgs),
                processEnv["CMUX_SURFACE_ID"]?.isEmpty != false,
                processEnv["CMUX_WORKSPACE_ID"]?.isEmpty != false,
@@ -3450,7 +3459,6 @@ struct CMUXCLI {
             }
         }
 
-        let capturesSocketErrorsInsideCommand = ["claude-hook", "codex-hook", "feed-hook", "hooks"].contains(command) // Backwards compatibility aliases stay hidden from help.
         do {
         switch command {
         case "ping":
@@ -4895,7 +4903,7 @@ struct CMUXCLI {
             throw CLIError(message: "Unknown command: \(command)")
         }
         } catch {
-            if !capturesSocketErrorsInsideCommand {
+            if !isAgentHook {
                 captureSocketTransportError(telemetry: cliTelemetry, stage: "socket_command", error: error, client: client)
             }
             throw error
@@ -25772,6 +25780,37 @@ struct CMUXCLI {
     /// (e.g. user opened codex in a non-cmux terminal).
 
     // MARK: - Agent PID inference
+
+    // An ACP host can inherit the terminal's IDs, TTY and foreground process group.
+    // Check the live hook ancestry before any Feed, session or resume mutations.
+    private func isACPManagedHook() -> Bool {
+        var pid = getppid()
+        var buffer = [UInt8](repeating: 0, count: 64)
+        for _ in 0..<8 {
+            guard pid > 1 else { break }
+            let length = proc_name(pid, &buffer, UInt32(buffer.count))
+            guard length > 0 else { break }
+            let name = String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
+            switch name {
+            case "easy-acp", "easy-acp-darwin-arm64", "easy-acp-darwin-x64":
+                if processArguments(for: pid)?.dropFirst().first == "serve" {
+                    return true
+                }
+            case "codex-acp":
+                return true
+            case "node", "bun":
+                if let script = processArguments(for: pid)?.dropFirst().first,
+                   Self.agentProcessBasename(script) == "codex-acp"
+                    || script.hasSuffix("/@agentclientprotocol/codex-acp/dist/index.js") {
+                    return true
+                }
+            default:
+                break
+            }
+            pid = parentPID(of: pid)
+        }
+        return false
+    }
 
     private func inferredAgentPID() -> Int? {
         var candidate = getppid()
