@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise cached agent PID recovery through the bundled CLI and an isolated socket."""
+"""Exercise hook process attribution through the bundled CLI and an isolated socket."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -105,8 +106,11 @@ class CodexHookPIDRefreshTests(unittest.TestCase):
         )
 
     def run_hook(self, action: str, event: str) -> None:
+        self.run_command([self.cli, "hooks", "codex", action], event)
+
+    def run_command(self, command: list[str], event: str) -> None:
         result = subprocess.run(
-            [self.cli, "hooks", "codex", action],
+            command,
             input=self.payload(event),
             env=self.env,
             cwd=self.root,
@@ -116,6 +120,69 @@ class CodexHookPIDRefreshTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "{}\n")
+
+    def make_launchers(self) -> None:
+        # Each process stays alive with its real executable name and one argument
+        # while the next process runs, just like an adapter hosting an agent.
+        subprocess.run(
+            ["cc", "-x", "c", "-", "-o", "codex"],
+            cwd=self.root,
+            input="""
+                #include <spawn.h>
+                #include <sys/wait.h>
+                extern char **environ;
+                int main(int argc, char **argv) {
+                    pid_t pid;
+                    int status;
+                    if (posix_spawn(&pid, argv[2], NULL, NULL, argv + 2, environ)) return 1;
+                    if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status)) return 1;
+                    return WEXITSTATUS(status);
+                }
+            """,
+            text=True,
+            check=True,
+        )
+        for name in ["node", "easy-acp-darwin-arm64", "cursor-agent"]:
+            shutil.copy(self.root / "codex", self.root / name)
+
+    def test_acp_hooks_leave_terminal_and_session_untouched(self) -> None:
+        self.make_launchers()
+        initial_store = self.store.read_bytes()
+        codex = ["./node", "/opt/homebrew/bin/codex-acp", "./codex", "app-server"]
+        host = ["./easy-acp-darwin-arm64", "serve"]
+        cursor = [*host, "./cursor-agent", "acp"]
+        for launcher, hook, event in [
+            (host + codex, ["hooks", "codex", "stop"], "Stop"),
+            (codex, ["hooks", "codex", "session-start"], "SessionStart"),
+            (codex, ["hooks", "codex", "prompt-submit"], "UserPromptSubmit"),
+            (codex, ["hooks", "feed", "--source", "codex"], "PreToolUse"),
+            (codex, ["codex-hook", "stop"], "Stop"),
+            (codex, ["feed-hook", "--source", "codex"], "PreToolUse"),
+            (host, ["hooks", "claude", "stop"], "Stop"),
+            (host, ["claude-hook", "stop"], "Stop"),
+            (cursor, ["hooks", "cursor", "session-start"], "sessionStart"),
+            (cursor, ["hooks", "cursor", "agent-response"], "afterAgentResponse"),
+            (cursor, ["hooks", "cursor", "stop"], "stop"),
+            (cursor, ["hooks", "cursor", "session-end"], "sessionEnd"),
+        ]:
+            with self.subTest(hook=hook):
+                self.socket.frames.clear()
+                self.run_command([*launcher, self.cli, *hook], event)
+                self.assertEqual(self.socket.frames, [])
+                self.assertEqual(self.store.read_bytes(), initial_store)
+                self.assertFalse((self.root / "cursor-hook-sessions.json").exists())
+
+    def test_non_acp_launcher_can_publish_notifications_and_resume(self) -> None:
+        self.make_launchers()
+        for agent, launcher in [
+            ("codex", ["./node", "/bin/codex", "./codex", "app-server"]),
+            ("cursor", ["./cursor-agent", "codex-acp"]),
+        ]:
+            with self.subTest(agent=agent):
+                self.socket.frames.clear()
+                self.run_command([*launcher, self.cli, "hooks", agent, "stop"], "Stop")
+                self.assertTrue(any(c.startswith("notify_target_async ") for c in self.commands()))
+                self.assertIn("surface.resume.set", [f.get("method") for f in self.socket.frames])
 
     def assert_registered(self, pid: int) -> None:
         prefix = f"set_agent_pid codex.{self.session} {pid} "
