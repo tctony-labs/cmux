@@ -2,6 +2,12 @@
 
 All notable changes to cmux are documented here.
 
+## [0.64.43] - 2026-12-16
+
+### Changed
+- test: reproduce ACP agent hooks taking over terminal sessions
+- fix: ignore hooks from ACP-managed agents in cmux terminals
+
 ## [0.64.42] - 2026-12-14
 
 ### Fixed
